@@ -1,6 +1,6 @@
 # Simulation Lab validation (generated)
 
-PokerLab 0.5.0, `python -m pokerlab.lab.validate --reps 200`, 4 workers, 1941 s. Methodology: [`../lab.md`](../lab.md).
+PokerLab 0.5.0, `python -m pokerlab.lab.validate --reps 200`, 3 workers, 1704 s. Methodology: [`../lab.md`](../lab.md).
 
 ## 1. Coverage of the 95% interval (mirror matches, true value 0)
 
@@ -18,18 +18,18 @@ PokerLab 0.5.0, `python -m pokerlab.lab.validate --reps 200`, 4 workers, 1941 s.
 
 ## 2. Duplicate efficiency and speed
 
-Variance reduction = variance of the same hands unpaired ÷ duplicate variance (how many times as many ordinary hands the duplicate run is worth). Speed is hands per second on one core.
+Variance reduction = (SE unpaired ÷ SE dup.)²: the squared standard errors the Lab reports for the same hands analysed unpaired and paired, with the same estimator (session-clustered for adaptive pairings when larger). It is how many times as many ordinary hands the duplicate run is worth. Speed is hands per second on one core.
 
 | A vs B | hands | A's bb/100 (95% CI) | SE dup. | SE unpaired | reduction | table corr. | hands/s/core |
 |---|---|---|---|---|---|---|---|
-| Maniac vs v0.1 bot | 20,000 | -189.7 (-218.7 to -160.7) | 14.8 | 16.1 | 1.18× | -0.15 | 996 |
-| Calling station vs Rock | 20,000 | -69.4 (-79.2 to -59.6) | 5.0 | 7.0 | 1.98× | -0.49 | 836 |
-| v0.1 bot vs Random | 20,000 | +181.5 (+156.3 to +206.8) | 12.9 | 12.9 | 1.01× | -0.02 | 3055 |
-| v0.1 bot vs v0.1 bot | 20,000 | -2.7 (-12.8 to +7.5) | 5.2 | 7.9 | 2.30× | -0.56 | 1844 |
-| Beginner vs v0.1 bot | 4,000 | -83.7 (-124.5 to -42.9) | 20.8 | 24.5 | 1.38× | -0.27 | 36 |
-| Intermediate vs v0.1 bot | 4,000 | +55.4 (+34.4 to +76.5) | 10.7 | 12.9 | 1.45× | -0.30 | 25 |
-| Intermediate vs Intermediate, fixed | 10,000 | -0.9 (-12.6 to +10.8) | 5.7 | 11.4 | 5.39× | -0.81 | 9 |
-| Advanced vs Intermediate | 4,000 | +20.3 (-19.1 to +59.8) | 17.4 | 27.1 | 2.55× | -0.60 | 5 |
+| Maniac vs v0.1 bot | 20,000 | -189.7 (-218.7 to -160.7) | 14.8 | 16.1 | 1.18× | -0.15 | 2860 |
+| Calling station vs Rock | 20,000 | -69.4 (-79.2 to -59.6) | 5.0 | 7.0 | 1.98× | -0.49 | 1756 |
+| v0.1 bot vs Random | 20,000 | +181.5 (+156.3 to +206.8) | 12.9 | 12.9 | 1.01× | -0.02 | 3417 |
+| v0.1 bot vs v0.1 bot | 20,000 | -2.7 (-12.8 to +7.5) | 5.2 | 7.9 | 2.30× | -0.56 | 2672 |
+| Beginner vs v0.1 bot | 4,000 | -83.7 (-124.5 to -42.9) | 20.8 | 24.5 | 1.38× | -0.27 | 66 |
+| Intermediate vs v0.1 bot | 4,000 | +55.4 (+34.4 to +76.5) | 10.7 | 14.1 | 1.73× | -0.30 | 70 |
+| Intermediate vs Intermediate, fixed | 10,000 | -0.9 (-12.6 to +10.8) | 5.7 | 12.5 | 4.87× | -0.81 | 18 |
+| Advanced vs Intermediate | 4,000 | +20.3 (-19.1 to +59.8) | 17.4 | 32.9 | 3.57× | -0.60 | 10 |
 
 ## 3. Duplicate and standard dealing agree
 

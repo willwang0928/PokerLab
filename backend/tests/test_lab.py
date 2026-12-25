@@ -325,6 +325,75 @@ def test_duplicate_reduces_variance_against_a_similar_opponent():
     assert v["reduction"] > 3 and v["table_correlation"] < -0.5
     assert v["paired_se"] < v["unpaired_se"]
     assert v["equivalent_hands"] > 3 * 4000
+    # Without adaptation both errors are iid, so the reduction is the plain variance ratio.
+    units, _, unpaired, *_ = R._units(blocks(c, "aggressive", "aggressive"), C.BIG_BLIND)
+    assert v["reduction"] == pytest.approx(S.mean_var(unpaired)[1] / S.mean_var(units)[1])
+
+
+def _drifting_blocks(sessions: int, deals: int, seed: int = 7) -> list[SIM.BlockResult]:
+    """Synthetic duplicate sessions with a known structure, in chips (bb = 10):
+
+    * card luck ``c`` (SD 40 bb) that table 2 sees with the opposite sign, so it cancels
+      in a duplicate deal;
+    * a per-session drift ``d`` (SD 0.3 bb per hand) shared by every hand of the session at
+      both tables, as when an adaptive agent's skill changes as it learns;
+    * independent noise (SD 2 bb) per hand.
+
+    The drift does not cancel, so the clustered error is far larger than the iid one.
+    """
+    rng = random.Random(seed)
+    out = []
+    for s in range(sessions):
+        d = rng.gauss(0, 3)
+        t1, t2 = [], []
+        for _ in range(deals):
+            c = rng.gauss(0, 400)
+            t1.append(round(c + d + rng.gauss(0, 20)))
+            t2.append(round(-c + d + rng.gauss(0, 20)))
+        out.append(
+            SIM.BlockResult(
+                a="intermediate",
+                b="intermediate_fixed",
+                session=s,
+                deals=deals,
+                table1=SIM.array("i", t1),
+                table2=SIM.array("i", t2),
+                counters={k: dict.fromkeys(SIM.COUNTERS, 0) for k in ("a", "b")},
+                hand_counters={**dict.fromkeys(SIM.HAND_COUNTERS, 0), "hands": 2 * deals},
+            )  # fmt: skip
+        )
+    return out
+
+
+def test_variance_reduction_uses_the_reported_errors_for_adaptive_strategies():
+    """Regression (c275fb5): for an adaptive pairing the interval uses the clustered error,
+    but the reduction and "equivalent hands" were computed from iid variances, so they
+    did not match the interval shown (here they claimed far more precision). Both must
+    now come from the errors the Lab reports."""
+    c = cfg("intermediate", "intermediate_fixed", hands=4800, session_hands=200)
+    bl = _drifting_blocks(sessions=12, deals=200)
+    rep = R.matchup_report(c, "intermediate", "intermediate_fixed", bl)
+    e, v = rep["estimate"], rep["variance"]
+    assert rep["adaptive"] and e["method"] == "clustered" and e["se"] > 1.5 * e["se_iid"]
+
+    # The duplicate error shown is the estimate's, and the reduction is the ratio of the
+    # squared errors shown; equivalent hands follow from it.
+    assert v["paired_se"] == e["se"]
+    assert v["reduction"] == pytest.approx((v["unpaired_se"] / e["se"]) ** 2)
+    assert v["equivalent_hands"] == round(e["hands"] * v["reduction"])
+
+    # The unpaired error is what a standard run of these hands would report: clustered
+    # by (session, table), 24 independent clusters, larger of iid and clustered.
+    units, _, unpaired, _, t1, t2 = R._units(bl, C.BIG_BLIND)
+    keys = [(b.session, t) for b in bl for _ in range(b.deals // 2) for t in (1, 2)]
+    cse, g = S.clustered_se(unpaired, keys)
+    iid = math.sqrt(S.mean_var(unpaired)[1] / len(unpaired))
+    assert g == 24
+    assert v["unpaired_se"] == pytest.approx(max(cse, iid) * S.TO_BB100)
+
+    # The c275fb5 figure (iid variances) overstated the gain here.
+    old = S.mean_var(unpaired)[1] / S.mean_var(units)[1]
+    assert old > 1.5 * v["reduction"]
 
 
 @pytest.mark.parametrize("mode", ["duplicate", "standard"])

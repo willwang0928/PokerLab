@@ -178,9 +178,10 @@ def markdown(out: dict) -> str:
         "",
         "## 2. Duplicate efficiency and speed",
         "",
-        "Variance reduction = variance of the same hands unpaired ÷ duplicate variance "
-        "(how many times as many ordinary hands the duplicate run is worth). Speed is hands "
-        "per second on one core.",
+        "Variance reduction = (SE unpaired ÷ SE dup.)²: the squared standard errors the Lab "
+        "reports for the same hands analysed unpaired and paired, with the same estimator "
+        "(session-clustered for adaptive pairings when larger). It is how many times as many "
+        "ordinary hands the duplicate run is worth. Speed is hands per second on one core.",
         "",
         "| A vs B | hands | A's bb/100 (95% CI) | SE dup. | SE unpaired | reduction | "
         "table corr. | hands/s/core |",

@@ -22,10 +22,15 @@ def _ratio(k: int, n: int) -> float | None:
 
 
 def _units(blocks: Sequence[BlockResult], bb: int):
-    """Per-unit results (bb), their sessions, and the unpaired comparison units."""
+    """Per-unit results (bb), their sessions, and the unpaired comparison units with
+    their clusters. An unpaired unit's cluster is its (session, table): dealt
+    independently, each table's run of a session would be a session of its own, with its
+    own agents and cards, so the two tables' units must not be grouped together (their
+    cards are shared here, and grouping would let that correlation cancel)."""
     units: list[float] = []
     clusters: list[int] = []
     unpaired: list[float] = []
+    unpaired_clusters: list[tuple[int, int]] = []
     t1_all: list[int] = []
     t2_all: list[int] = []
     for blk in blocks:
@@ -42,11 +47,12 @@ def _units(blocks: Sequence[BlockResult], bb: int):
             for k in range(0, len(t1), 2):
                 unpaired.append((t1[k] + t1[k + 1]) / bb)
                 unpaired.append((t2[k] + t2[k + 1]) / bb)
+                unpaired_clusters += [(blk.session, 1), (blk.session, 2)]
         else:
             for k in range(0, len(t1), 2):
                 units.append((t1[k] + t1[k + 1]) / bb)
                 clusters.append(blk.session)
-    return units, clusters, unpaired, t1_all, t2_all
+    return units, clusters, unpaired, unpaired_clusters, t1_all, t2_all
 
 
 def _thin(n: int, series: Sequence[Sequence[float]], max_points: int = MAX_POINTS) -> list[int]:
@@ -162,14 +168,21 @@ def matchup_report(cfg: LabConfig, a: str, b: str, blocks: Sequence[BlockResult]
     blocks = sorted(blocks, key=lambda r: r.session)
     duplicate = cfg.mode == "duplicate"
     bb = BIG_BLIND
-    units, clusters, unpaired, t1, t2 = _units(blocks, bb)
+    units, clusters, unpaired, unpaired_clusters, t1, t2 = _units(blocks, bb)
     dependent = get(a).adaptive or get(b).adaptive
     est = S.estimate(units, clusters, dependent=dependent)
 
     variance: dict[str, Any] | None = None
     if duplicate and len(units) > 1:
-        _, v_dup = S.mean_var(units)
-        _, v_unp = S.mean_var(unpaired)
+        # Both standard errors come from the estimator the Lab reports (iid, or
+        # session-clustered when a strategy adapts and that is larger), so the reduction
+        # is the ratio of the squared errors actually shown, and "equivalent hands" is
+        # what the reported interval is worth. (Commit c275fb5 used the iid variances
+        # here even when an interval was clustered, so for adaptive strategies the figure
+        # did not match the errors shown, too high or too low.) Both designs have the
+        # same number of two-hand units.
+        unp = S.estimate(unpaired, unpaired_clusters, dependent=dependent)
+        paired_se, unpaired_se = est["se"], unp["se"]
         corr = None
         if len(t1) > 1:
             m1, v1 = S.mean_var(t1)
@@ -177,11 +190,11 @@ def matchup_report(cfg: LabConfig, a: str, b: str, blocks: Sequence[BlockResult]
             if v1 > 0 and v2 > 0:
                 cov = math.fsum((x - m1) * (y - m2) for x, y in zip(t1, t2, strict=True))
                 corr = cov / (len(t1) - 1) / math.sqrt(v1 * v2)
-        factor = v_unp / v_dup if v_dup > 0 else None
+        factor = (unpaired_se / paired_se) ** 2 if paired_se else None
         variance = {
             # Standard error the same hands would have had without pairing.
-            "unpaired_se": math.sqrt(v_unp / len(unpaired)) * S.TO_BB100,
-            "paired_se": math.sqrt(v_dup / len(units)) * S.TO_BB100,
+            "unpaired_se": unpaired_se,
+            "paired_se": paired_se,  # the reported estimate's standard error
             "reduction": factor,  # variance ratio: duplicate is worth this many times the hands
             "equivalent_hands": round(est["hands"] * factor) if factor else None,
             "table_correlation": corr,

@@ -107,9 +107,24 @@ difference", with the hands needed for ±5 bb/100 at the observed spread.
 
 **Variance reduction.** For duplicate runs the same hands are also analysed as if they
 had been dealt independently: button-balanced pairs of consecutive deals at each table,
-the standard unit. The ratio of that variance to the duplicate variance is how many times
-as many ordinary hands the duplicate run is worth (both use two-hand units over the same
-hands). The correlation of A's results at the two tables is reported with it.
+the standard unit. The reduction is (SE unpaired ÷ SE duplicate)², how many times as many
+ordinary hands the duplicate run is worth (both use the same number of two-hand units over
+the same hands). Both errors come from the estimator the Lab reports: for an adaptive
+pairing, the larger of the iid and the session-clustered error, with each table's part of
+a session as its own cluster on the unpaired side (dealt independently, it would have
+been a session of its own). Until commit c275fb5 the reduction used the iid variances even
+when an interval was clustered, so for adaptive pairings it did not match the errors shown
+(seed-1 validation: 5.39× instead of 4.87×, 2.55× instead of 3.57×, 1.45× instead of
+1.73×). The correlation of A's results at the two tables is reported with it.
+
+The reduction and "equivalent hands" are *estimates under the Lab's uncertainty model*:
+a ratio of two estimated variances, each subject to sampling error (with 10–20 session
+clusters, a clustered variance is itself uncertain by roughly ±30–45%), and taking the
+larger of the iid and clustered errors on each side separately can tip the ratio either
+way. They say how precise this run's reported interval is compared with the interval an
+ordinary run of the same hands would have reported; they are not a guarantee that the
+two runs carry the same information about every question (for example, duplicate pairs
+cancel card luck, but not the strategies' own randomness or drift).
 
 **Round robins.** Every pair of the chosen strategies (3–6) is a matchup with its own
 seeds. "Clear" in the results matrix uses Holm-adjusted p-values over all matchups, which
@@ -161,8 +176,10 @@ calibration use, so they were left unchanged. The lab gets its speed elsewhere:
 
 ## Validation
 
-`python -m pokerlab.lab.validate` (PokerLab 0.5.0, 4 workers, 32 minutes; 1.0 million
-hands). Full tables: [`lab/validation.md`](lab/validation.md).
+`python -m pokerlab.lab.validate` (PokerLab 0.5.0, 1.0 million hands; first run 4 workers,
+32 minutes; regenerated after the variance-reduction fix with 3 workers, 28 minutes, giving
+bit-identical coverage counts, estimates and intervals). Full tables:
+[`lab/validation.md`](lab/validation.md).
 
 **Coverage.** A strategy against itself (independent seeds for the two copies) has a true
 result of zero by symmetry, so about 95% of 95% intervals should contain zero. Each cell
@@ -188,18 +205,18 @@ the two errors. The unit tests repeat a smaller version (40 seeds per mode) on e
 
 | A vs B | hands | A's bb/100 (95% CI) | reduction | table correlation |
 |---|---|---|---|---|
-| Intermediate vs Intermediate, fixed | 10,000 | −0.9 (−12.6 to +10.8) | 5.4× | −0.81 |
-| Advanced vs Intermediate | 4,000 | +20.3 (−19.1 to +59.8) | 2.6× | −0.60 |
+| Intermediate vs Intermediate, fixed | 10,000 | −0.9 (−12.6 to +10.8) | 4.9× | −0.81 |
+| Advanced vs Intermediate | 4,000 | +20.3 (−19.1 to +59.8) | 3.6× | −0.60 |
 | v0.1 bot vs v0.1 bot | 20,000 | −2.7 (−12.8 to +7.5) | 2.3× | −0.56 |
 | Calling station vs Rock | 20,000 | −69.4 (−79.2 to −59.6) | 2.0× | −0.49 |
-| Intermediate vs v0.1 bot | 4,000 | +55.4 (+34.4 to +76.5) | 1.5× | −0.30 |
+| Intermediate vs v0.1 bot | 4,000 | +55.4 (+34.4 to +76.5) | 1.7× | −0.30 |
 | Beginner vs v0.1 bot | 4,000 | −83.7 (−124.5 to −42.9) | 1.4× | −0.27 |
 | Maniac vs v0.1 bot | 20,000 | −189.7 (−218.7 to −160.7) | 1.2× | −0.15 |
 | v0.1 bot vs Random | 20,000 | +181.5 (+156.3 to +206.8) | 1.0× | −0.02 |
 
 Duplicate dealing helps in proportion to how similarly the two strategies respond to the
-same cards: most between near-identical strategies (5.4×: 10,000 duplicate hands are
-worth about 54,000 ordinary ones), little between very different ones, and not at all
+same cards: most between near-identical strategies (4.9×: by the reported errors, 10,000
+duplicate hands are worth about 49,000 ordinary ones), little between very different ones, and not at all
 against a random player, whose results come from its own choices. A deterministic
 strategy against itself cancels exactly (tested).
 
