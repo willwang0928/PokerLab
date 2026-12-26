@@ -28,6 +28,10 @@ Opening a schema-1 database adds the table and keeps every existing record.
 same transaction that raises the schema version. When a profile's log is full, new rows are
 left out and the log is reported as full; nothing old is deleted.
 
+**Kuhn poker** (schema 4): its decisions share the decision log (column ``game``), finished
+hands and saved training runs have their own tables. Everything about Texas Hold'em reads
+only rows with ``game = 'holdem'``.
+
 Only the standard library is used.
 """
 
@@ -48,10 +52,11 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_RECORDS_PER_PROFILE = 200_000  # per table; far beyond any realistic history
 MAX_HANDS_PER_PROFILE = 50_000  # hand records are larger (a few KB to 20 KB each)
 MAX_DECISION_LOG = 200_000  # about 1 KB each; roughly 60,000 hands
+MAX_STRATEGIES = 100  # saved training runs, a few KB each
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -95,12 +100,28 @@ CREATE TABLE IF NOT EXISTS decision_log (
     t REAL NOT NULL,
     split TEXT NOT NULL,
     data TEXT NOT NULL,
+    game TEXT NOT NULL DEFAULT 'holdem',
     PRIMARY KEY (profile_id, id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS decision_log_by_time ON decision_log(profile_id, t);
+CREATE TABLE IF NOT EXISTS kuhn_hands (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    t REAL NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS kuhn_strategies (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    t REAL NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) WITHOUT ROWID;
 """
 
 TABLES = ("answers", "decisions")
+OTHER_TABLES = ("hands", "decision_log", "kuhn_hands", "kuhn_strategies")
 
 
 class StorageUnavailable(RuntimeError):
@@ -204,10 +225,15 @@ class ProgressStore:
                     f"database schema {row[0]} is newer than this server ({SCHEMA_VERSION})"
                 )
             elif int(row[0]) < SCHEMA_VERSION:
-                # 1 -> 2 adds the hands table, 2 -> 3 the decision log (both created
-                # above); existing records are untouched.
+                # 1 -> 2 adds the hands table, 2 -> 3 the decision log, 3 -> 4 Kuhn poker
+                # (tables were created above); existing records are untouched.
                 db.execute("BEGIN IMMEDIATE")
-                self._fill_decision_log(db)
+                if "game" not in [c[1] for c in db.execute("PRAGMA table_info(decision_log)")]:
+                    db.execute(
+                        "ALTER TABLE decision_log ADD COLUMN game TEXT NOT NULL DEFAULT 'holdem'"
+                    )
+                if int(row[0]) < 3:
+                    self._fill_decision_log(db)
                 db.execute(
                     "UPDATE meta SET value = ? WHERE key = 'schema_version'",
                     (str(SCHEMA_VERSION),),
@@ -296,7 +322,7 @@ class ProgressStore:
             db = self._conn()
             db.execute("BEGIN IMMEDIATE")
             try:
-                for table in (*TABLES, "hands", "decision_log"):
+                for table in (*TABLES, *OTHER_TABLES):
                     db.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile.id,))  # noqa: S608
                 db.execute("DELETE FROM profiles WHERE id = ?", (profile.id,))
                 db.execute("COMMIT")
@@ -435,8 +461,8 @@ class ProgressStore:
             if room is not None and db.total_changes - before >= room:
                 break
             db.execute(
-                "INSERT OR IGNORE INTO decision_log(profile_id, id, hand_id, t, split, data)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT OR IGNORE INTO decision_log(profile_id, id, hand_id, t, split, data, game)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     pid,
                     r["id"],
@@ -444,13 +470,20 @@ class ProgressStore:
                     r["t"],
                     r["split"],
                     json.dumps(r, separators=(",", ":"), sort_keys=True),
+                    r.get("game", "holdem"),
                 ),
             )
         return db.total_changes - before
 
-    def log_decisions(self, profile: Profile, rows: Sequence[dict[str, Any]]) -> int:
+    def log_decisions(
+        self,
+        profile: Profile,
+        rows: Sequence[dict[str, Any]],
+        kuhn_hand: dict[str, Any] | None = None,
+    ) -> int:
         """Add decision rows; ids already present are skipped, and rows beyond the limit
-        are left out. Returns how many were new."""
+        are left out. Returns how many were new. ``kuhn_hand``, the outcome of the Kuhn hand
+        a row finished, is saved with it or not at all."""
         if not rows:
             return 0
         with self._lock:
@@ -469,6 +502,17 @@ class ProgressStore:
                     ).fetchone()[0]
                     room = max(0, MAX_DECISION_LOG - have)
                     added = self._insert_decisions(db, profile.id, rows, room)
+                    if kuhn_hand is not None and added:
+                        db.execute(
+                            "INSERT OR IGNORE INTO kuhn_hands(profile_id, id, t, data)"
+                            " VALUES (?, ?, ?, ?)",
+                            (
+                                profile.id,
+                                kuhn_hand["id"],
+                                kuhn_hand["t"],
+                                json.dumps(kuhn_hand, separators=(",", ":"), sort_keys=True),
+                            ),
+                        )
                 db.execute("COMMIT")
             except BaseException:
                 if db.in_transaction:
@@ -479,32 +523,40 @@ class ProgressStore:
     def decision_stats(self, profile: Profile) -> dict[str, Any]:
         with self._lock:
             db = self._conn()
-            total, size, first, last = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0), MIN(t), MAX(t)"
+            everything, size = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0)"
                 " FROM decision_log WHERE profile_id = ?",
+                (profile.id,),
+            ).fetchone()
+            total, first, last = db.execute(
+                "SELECT COUNT(*), MIN(t), MAX(t)"
+                " FROM decision_log WHERE profile_id = ? AND game = 'holdem'",
                 (profile.id,),
             ).fetchone()
             splits = dict(
                 db.execute(
-                    "SELECT split, COUNT(*) FROM decision_log WHERE profile_id = ? GROUP BY split",
+                    "SELECT split, COUNT(*) FROM decision_log WHERE profile_id = ?"
+                    " AND game = 'holdem' GROUP BY split",
                     (profile.id,),
                 ).fetchall()
             )
             hands, finished = db.execute(
                 "SELECT COUNT(*), COUNT(h.id) FROM"
-                " (SELECT DISTINCT hand_id FROM decision_log WHERE profile_id = ?) d"
+                " (SELECT DISTINCT hand_id FROM decision_log WHERE profile_id = ?"
+                " AND game = 'holdem') d"
                 " LEFT JOIN hands h ON h.profile_id = ? AND h.id = d.hand_id",
                 (profile.id, profile.id),
             ).fetchone()
         return {
             "decisions": total,
+            "kuhn_decisions": everything - total,
             "hands": hands,
             "unfinished_hands": hands - finished,  # left early, or not saved yet
             "training": splits.get("training", 0),
             "evaluation": splits.get("evaluation", 0),
             "bytes": size,
             "limit": MAX_DECISION_LOG,
-            "full": total >= MAX_DECISION_LOG,
+            "full": everything >= MAX_DECISION_LOG,
             "first": first,
             "last": last,
         }
@@ -516,7 +568,7 @@ class ProgressStore:
                 self._conn()
                 .execute(
                     "SELECT data FROM decision_log WHERE profile_id = ? AND split = ?"
-                    " ORDER BY t DESC, id DESC LIMIT ?",
+                    " AND game = 'holdem' ORDER BY t DESC, id DESC LIMIT ?",
                     (profile.id, split, limit),
                 )
                 .fetchall()
@@ -535,13 +587,15 @@ class ProgressStore:
                 return
             last = rows[-1][0]
 
-    def iter_decisions(self, profile: Profile, split: str) -> Iterator[dict[str, Any]]:
+    def iter_decisions(
+        self, profile: Profile, split: str, game: str = "holdem"
+    ) -> Iterator[dict[str, Any]]:
         """Every decision of one split, hand by hand."""
         sql = (
             "SELECT id, data FROM decision_log WHERE profile_id = ? AND split = ?"
-            " AND id > ? ORDER BY id LIMIT ?"
+            " AND game = ? AND id > ? ORDER BY id LIMIT ?"
         )
-        for _, raw in self._pages(sql, (profile.id, split)):
+        for _, raw in self._pages(sql, (profile.id, split, game)):
             yield json.loads(raw)
 
     def iter_outcomes(self, profile: Profile, split: str) -> Iterator[dict[str, Any]]:
@@ -562,6 +616,65 @@ class ProgressStore:
                 "all_in_adjusted_net_bb": s.get("ev_net_bb"),
                 "showdown": s.get("showdown"),
             }
+
+    # ------------------------------------------------------------------ Kuhn poker
+
+    def iter_kuhn_hands(self, profile: Profile) -> Iterator[dict[str, Any]]:
+        sql = "SELECT id, data FROM kuhn_hands WHERE profile_id = ? AND id > ? ORDER BY id LIMIT ?"
+        for _, raw in self._pages(sql, (profile.id,)):
+            yield json.loads(raw)
+
+    def save_strategy(self, profile: Profile, strategy: dict[str, Any]) -> bool:
+        """Save a training run; the same run again changes nothing. Returns if it was new."""
+        with self._lock:
+            db = self._conn()
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                n = db.execute(
+                    "SELECT COUNT(*) FROM kuhn_strategies WHERE profile_id = ? AND id != ?",
+                    (profile.id, strategy["id"]),
+                ).fetchone()[0]
+                if n >= MAX_STRATEGIES:
+                    raise QuotaExceeded("Too many saved strategies; delete one first")
+                before = db.total_changes
+                db.execute(
+                    "INSERT OR IGNORE INTO kuhn_strategies(profile_id, id, t, data)"
+                    " VALUES (?, ?, ?, ?)",
+                    (
+                        profile.id,
+                        strategy["id"],
+                        strategy["t"],
+                        json.dumps(strategy, separators=(",", ":"), sort_keys=True),
+                    ),
+                )
+                new = db.total_changes > before
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+        return new
+
+    def strategies(self, profile: Profile) -> list[dict[str, Any]]:
+        """Saved training runs, newest first."""
+        with self._lock:
+            rows = (
+                self._conn()
+                .execute(
+                    "SELECT data FROM kuhn_strategies WHERE profile_id = ? ORDER BY t DESC",
+                    (profile.id,),
+                )
+                .fetchall()
+            )
+        return [json.loads(r[0]) for r in rows]
+
+    def delete_strategy(self, profile: Profile, strategy_id: str) -> bool:
+        with self._lock:
+            cur = self._conn().execute(
+                "DELETE FROM kuhn_strategies WHERE profile_id = ? AND id = ?",
+                (profile.id, strategy_id),
+            )
+            return cur.rowcount > 0
 
     def profiles(self) -> list[Profile]:
         with self._lock:

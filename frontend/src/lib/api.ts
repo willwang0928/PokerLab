@@ -7,6 +7,13 @@ import type {
   HandRecord,
   HandReview,
   HandSummary,
+  KuhnComparison,
+  KuhnGame,
+  KuhnInfo,
+  KuhnMatch,
+  KuhnRun,
+  KuhnStrategy,
+  KuhnSummary,
   AnalyticsReport,
   LabConfig,
   LabEstimate,
@@ -121,6 +128,8 @@ export interface ServerProfile {
 
 export interface DecisionLog {
   decisions: number;
+  /** Kuhn poker decisions, counted apart from Hold'em. */
+  kuhn_decisions?: number;
   hands: number;
   unfinished_hands: number;
   training: number;
@@ -203,3 +212,33 @@ export const labApi = {
   },
 };
 
+
+/** Kuhn poker. The profile key goes along so that decisions and strategies can be saved. */
+const kuhnInit = (method?: string, body?: unknown): RequestInit => ({
+  ...(method ? { method } : {}),
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  ...(playToken ? { headers: { Authorization: `Bearer ${playToken}` } } : {}),
+});
+const seg = encodeURIComponent;
+
+export const kuhnApi = {
+  info: () => request<KuhnInfo>("/api/kuhn/info"),
+  train: (algorithm: string, iterations: number, seed: number) =>
+    request<KuhnRun>("/api/kuhn/runs", kuhnInit("POST", { algorithm, iterations, seed })),
+  run: (id: string) => request<KuhnRun>(`/api/kuhn/runs/${seg(id)}`),
+  stop: (id: string) => request<KuhnRun>(`/api/kuhn/runs/${seg(id)}`, { method: "DELETE" }),
+  strategies: () => request<{ strategies: KuhnStrategy[] }>("/api/kuhn/strategies", kuhnInit()),
+  save: (run: string) => request<{ strategy: KuhnStrategy; new: boolean }>("/api/kuhn/strategies", kuhnInit("POST", { run })),
+  remove: async (id: string): Promise<void> => {
+    const res = await send(`/api/kuhn/strategies/${seg(id)}`, kuhnInit("DELETE"));
+    if (!res.ok && res.status !== 404) throw new ApiError(`Request failed (${res.status})`, res.status);
+  },
+  compare: (agents: string[]) => request<KuhnComparison>("/api/kuhn/compare", kuhnInit("POST", { agents })),
+  match: (a: string, b: string, hands: number, seed: number) =>
+    request<KuhnMatch>("/api/kuhn/match", kuhnInit("POST", { a, b, hands, seed })),
+  newGame: (opponent: string) => request<KuhnGame>("/api/kuhn/games", kuhnInit("POST", { opponent })),
+  game: (id: string) => request<KuhnGame>(`/api/kuhn/games/${seg(id)}`),
+  deal: (id: string) => request<KuhnGame>(`/api/kuhn/games/${seg(id)}/hands`, kuhnInit("POST")),
+  act: (id: string, action: "p" | "b") => request<KuhnGame>(`/api/kuhn/games/${seg(id)}/actions`, kuhnInit("POST", { action })),
+  summary: () => request<KuhnSummary>("/api/kuhn/summary", kuhnInit()),
+};

@@ -31,9 +31,10 @@ interface Props {
   onCancel?: () => void;
   /** Switch to training mode instead of starting a game. */
   onTrain?: () => void;
+  onKuhn?: () => void;
 }
 
-export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain }: Props) {
+export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain, onKuhn }: Props) {
   const [name, setName] = useState(initial.player_name);
   const [stack, setStack] = useState(initial.starting_stack);
   const [blinds, setBlinds] = useState<[number, number]>([initial.small_blind, initial.big_blind]);
@@ -173,6 +174,15 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain }
             className="-mt-2 rounded-xl py-2 text-sm font-semibold text-amber-200/90 hover:text-amber-100"
           >
             Practise decisions in training mode
+          </button>
+        )}
+        {onKuhn && (
+          <button
+            type="button"
+            onClick={onKuhn}
+            className="-mt-2 rounded-xl py-2 text-sm font-semibold text-amber-200/90 hover:text-amber-100"
+          >
+            Play Kuhn poker against trained agents
           </button>
         )}
       </form>

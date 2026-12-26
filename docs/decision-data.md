@@ -22,6 +22,10 @@ of the finished hand. They are stored with the hand and joined on export.
 separate file in the export. A good decision often loses and a bad one often wins, so a
 result is not evidence about a decision.
 
+**Kuhn poker** decisions are logged the same way, marked `"game": "kuhn"`. Their values are exact
+against the opponent's strategy, so they are stored in the row at once. They are counted and
+exported separately ([`kuhn.md`](kuhn.md)).
+
 ## Where each part lives
 
 | Question | Existing feature |

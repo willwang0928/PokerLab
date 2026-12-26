@@ -34,6 +34,8 @@ export interface ProgressStore {
   progress: Progress;
   record: (f: (p: Progress) => Progress) => void;
   sync: () => Promise<void>;
+  /** Create the server profile now if there is none yet (something is about to be saved). */
+  link: () => Promise<void>;
   syncState: SyncState;
   pending: number;
   rejected: number;
@@ -101,6 +103,7 @@ export function useProgressStore(): ProgressStore {
     saveProfiles(next);
   }, []);
 
+  const linkWanted = useRef(false);
   const sync = useCallback(async () => {
     if (running.current) {
       again.current = true;
@@ -116,7 +119,7 @@ export function useProgressStore(): ProgressStore {
         setSyncState({ status: "syncing" });
         const startEpoch = docRef.current.epoch;
         const res = await syncProfile(profile, docRef.current, {
-          forceLink: pendingHands(profile.key, startEpoch).length > 0,
+          forceLink: linkWanted.current || pendingHands(profile.key, startEpoch).length > 0,
         });
         if (profilesRef.current.active !== profile.key) return; // switched profile meanwhile
         // A reset (here or in another tab) while the request was in flight: the result
@@ -162,6 +165,16 @@ export function useProgressStore(): ProgressStore {
       running.current = false;
     }
   }, [persist, updateProfile]);
+
+  const link = useCallback(async () => {
+    if (profilesRef.current.profiles.find((p) => p.key === profilesRef.current.active)?.token) return;
+    linkWanted.current = true;
+    try {
+      await sync();
+    } finally {
+      linkWanted.current = false;
+    }
+  }, [sync]);
 
   const scheduleSync = useCallback(() => {
     if (debounce.current) clearTimeout(debounce.current);
@@ -357,6 +370,7 @@ export function useProgressStore(): ProgressStore {
     progress,
     record,
     sync,
+    link,
     syncState,
     pending: pendingCount(doc),
     rejected: rejectedCount(doc),

@@ -35,7 +35,8 @@ export function DecisionLogPanel({
     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/5 pt-3 text-[12px] text-slate-400" data-testid="decision-log">
       <span className="mr-auto">
         Decision log: {n(log.decisions, "decision")} from {n(log.hands, "hand")}
-        {log.unfinished_hands > 0 && <> ({log.unfinished_hands} unfinished)</>}, {size(log.bytes)} on this server.
+        {log.unfinished_hands > 0 && <> ({log.unfinished_hands} unfinished)</>}
+        {!!log.kuhn_decisions && <>, {n(log.kuhn_decisions, "Kuhn poker decision")}</>}, {size(log.bytes)} on this server.
         {log.full && <span className="text-amber-300"> The log is full; new decisions are no longer added.</span>}
         {error && (
           <span className="text-amber-200" role="alert">
@@ -46,7 +47,7 @@ export function DecisionLogPanel({
       </span>
       <button
         type="button"
-        disabled={busy || log.decisions === 0}
+        disabled={busy || log.decisions + (log.kuhn_decisions ?? 0) === 0}
         onClick={async () => {
           setBusy(true);
           setError(null);

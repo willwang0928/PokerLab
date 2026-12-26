@@ -1,7 +1,8 @@
 """Backups of the progress database, and restoring them: ``python -m pokerlab.backup``.
 
 **What is backed up.** Only the SQLite progress database (profiles, training answers,
-graded decisions, hand histories, the decision log). Live games and Lab experiments are in
+graded decisions, hand histories, the decision log,
+Kuhn poker hands and strategies). Live games and Lab experiments are in
 memory and are not meant to survive a restart (see ``docs/deployment.md``).
 
 **How.** SQLite's online backup API copies a consistent snapshot while the server keeps
@@ -57,7 +58,15 @@ log = logging.getLogger("pokerlab.backup")
 
 PREFIX = "pokerlab-"
 SUFFIX = ".sqlite3.gz"
-TABLES = ("profiles", "answers", "decisions", "hands", "decision_log")
+TABLES = (
+    "profiles",
+    "answers",
+    "decisions",
+    "hands",
+    "decision_log",
+    "kuhn_hands",
+    "kuhn_strategies",
+)
 DEFAULT_KEEP = 14
 RETRY = 300.0  # seconds before trying again after a failed or impossible backup
 MAX_AGE = 26 * 3600.0

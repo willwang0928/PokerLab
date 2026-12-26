@@ -11,7 +11,13 @@ have changed the numbers or behaviour.
 - The Mac app now backs up daily when used, keeps 14 backups instead of 5, and closes its database cleanly on quitting.
 
 **Game theory research** ([`docs/cfr.md`](docs/cfr.md))
-- Kuhn poker solved exactly, and five variants of counterfactual regret minimisation measured against the solution. Command line only; the opponents do not use it.
+- Kuhn poker solved exactly, and five variants of counterfactual regret minimisation measured against the solution. The Hold'em opponents do not use it.
+
+**Kuhn poker agents** ([`docs/kuhn.md`](docs/kuhn.md))
+- A **Kuhn** tab: play trained, fixed and exact agents. Each decision is compared with the alternatives by exact expected value, without using the hidden card or the result.
+- Train with five algorithms and watch exploitability, game value and time. Every checkpoint can be played, saved and compared.
+- Exact results between any agents, and simulated matches beside them.
+- Kuhn decisions join the decision log and its export, apart from Hold'em (schema 4; older versions cannot open the database afterwards).
 
 **Simulation Lab** ([`docs/lab.md`](docs/lab.md))
 - A **Lab** tab and `python -m pokerlab.lab`: ten strategies (the three opponent levels, two of them also without adaptation, the v0.1 bot, three fixed styles, a random player) in head-to-heads, mirror matches and round robins of three to six.

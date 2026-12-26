@@ -310,6 +310,8 @@ decisions.<split>.jsonl  One decision per line: what the player could see ("spot
                          options, the action taken, and the coach's estimates if the hand was
                          finished and reviewed ("estimates", otherwise null).
 outcomes.<split>.jsonl   One finished hand per line: its result in big blinds.
+kuhn_*.jsonl             The same two for Kuhn poker. Results are in antes, and the estimates
+                         are exact values against that opponent's strategy.
 manifest.json            Counts, checksums and format versions.
 
 Join the two on "hand_id" only when a result is really needed. A result says little about a
@@ -349,6 +351,13 @@ def _decision_lines(store: Any, profile: Any, split: str) -> Iterator[dict[str, 
         yield {**row, "estimates": estimates(record, row["index"])}
 
 
+def _kuhn_outcomes(store: Any, profile: Any, split: str) -> Iterator[dict[str, Any]]:
+    keep = ("session", "t", "opponent", "position", "showdown", "net")
+    for h in store.iter_kuhn_hands(profile):
+        if h["split"] == split:
+            yield {"hand_id": h["id"], **{k: h[k] for k in keep}}
+
+
 def write_zip(store: Any, profile: Any, target: str | Path | IO[bytes]) -> dict[str, Any]:
     """Export a profile's decision data as one zip file; returns the manifest."""
     files: dict[str, Any] = {}
@@ -357,6 +366,8 @@ def write_zip(store: Any, profile: Any, target: str | Path | IO[bytes]) -> dict[
             for kind, lines in (
                 ("decisions", _decision_lines(store, profile, split)),
                 ("outcomes", store.iter_outcomes(profile, split)),
+                ("kuhn_decisions", store.iter_decisions(profile, split, "kuhn")),
+                ("kuhn_outcomes", _kuhn_outcomes(store, profile, split)),
             ):
                 name = f"{kind}.{split}.jsonl"
                 with z.open(name, "w", force_zip64=True) as raw:

@@ -1,8 +1,8 @@
 # Game theory research: CFR on Kuhn poker
 
 `pokerlab/cfr/` computes equilibrium strategies for small two-player zero-sum games and
-measures exactly how far from equilibrium any strategy is. It is a command-line research
-module: the app, the server and the opponents you play do not use it.
+measures exactly how far from equilibrium any strategy is. The **Kuhn** tab lets you
+play and train these agents ([`kuhn.md`](kuhn.md)). The Texas Hold'em opponents do not use them.
 
 ```sh
 cd backend

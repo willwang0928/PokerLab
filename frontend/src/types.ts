@@ -905,3 +905,110 @@ export interface LabJob extends LabJobSummary {
   matchups: LabJobMatchup[];
   report: LabReport | null;
 }
+
+// ------------------------------------------------------------------ Kuhn poker
+
+export interface KuhnAgent {
+  ref: string;
+  label: string;
+  note: string;
+  bet: Record<string, number>;
+  exploitability: number;
+  value: number;
+  distance: number;
+}
+
+export interface KuhnInfo {
+  agents: KuhnAgent[];
+  algorithms: { id: string; about: string; max_iterations: number; random: boolean }[];
+  equilibrium: Record<string, [number, number]>;
+  max_match_hands: number;
+}
+
+export interface KuhnCheckpoint {
+  iterations: number;
+  nodes: number;
+  seconds: number;
+  exploitability: number;
+  value: number;
+  bet: Record<string, number>;
+}
+
+export interface KuhnRun {
+  id: string;
+  algorithm: string;
+  iterations: number;
+  seed: number;
+  status: "queued" | "running" | "done" | "stopped" | "failed";
+  checkpoints: KuhnCheckpoint[];
+}
+
+export interface KuhnStrategy {
+  id: string;
+  t: number;
+  algorithm: string;
+  iterations: number;
+  seed: number;
+  checkpoints: KuhnCheckpoint[];
+}
+
+export interface KuhnReview {
+  infoset: string;
+  betting: string[];
+  legal: string[];
+  action: string;
+  estimates: {
+    values: { p: number; b: number };
+    recommended: string[];
+    ev_loss: number;
+    equilibrium_bet_range: [number, number];
+  };
+}
+
+export interface KuhnGame {
+  id: string;
+  opponent: { ref: string; label: string; note: string };
+  hand_number: number;
+  position: "first" | "second";
+  card: string | null;
+  betting: string[];
+  pot: number;
+  legal: { action: "p" | "b"; label: string }[];
+  result: { net: number; showdown: boolean; opponent_card: string | null } | null;
+  review: KuhnReview[] | null;
+  net: number;
+  saved?: boolean;
+}
+
+export interface KuhnSummary {
+  decisions: number;
+  hands: number;
+  net: number;
+  ev_loss_per_hand: number | null;
+  infosets: {
+    infoset: string;
+    decisions: number;
+    bet_rate: number;
+    low: number;
+    high: number;
+    equilibrium: [number, number];
+    ev_loss: number;
+  }[];
+  opponents: { label: string; hands: number; net: number }[];
+}
+
+export interface KuhnComparison {
+  agents: KuhnAgent[];
+  matrix: number[][];
+  equilibrium: Record<string, [number, number]>;
+}
+
+export interface KuhnMatch {
+  hands: number;
+  seed: number;
+  mean: number;
+  low: number | null;
+  high: number | null;
+  exact: number;
+  series: [number, number][];
+}

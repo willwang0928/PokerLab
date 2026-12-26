@@ -40,6 +40,18 @@ def best_response(tree: Tree, profile: list[list], player: int) -> tuple:
     """``(value, choice)``: the most ``player`` can win per hand against the other player's
     part of ``profile``, and an action index per information set of ``player`` that wins it
     (sets the opponent never lets happen get action 0)."""
+    value, choice, _ = _respond(tree, profile, player)
+    return value, choice
+
+
+def action_values(tree: Tree, profile: list[list], player: int) -> dict[int, list]:
+    """Expected payoff to ``player`` of each action at each of their information sets, given
+    that it was reached, against ``profile`` and with best play afterwards. Sets that chance
+    and the opponent never lead to are left out."""
+    return _respond(tree, profile, player)[2]
+
+
+def _respond(tree: Tree, profile: list[list], player: int) -> tuple:
     zero = tree.number(0)
     sign = 1 if player == 0 else -1
     reach = [zero] * tree.nodes  # probability that chance and the opponent lead here
@@ -58,19 +70,27 @@ def best_response(tree: Tree, profile: list[list], player: int) -> tuple:
 
     spread(tree.root, tree.number(1))
     choice: dict[int, int] = {}
+    values: dict[int, list] = {}
 
     def decide(index: int) -> int:
         if index not in choice:
             info = tree.infosets[index]
             best, best_value = 0, None
+            weight = zero
+            for node in info.nodes:
+                weight += reach[node.id]
+            row = []
             for a in range(len(info.actions)):
                 total = zero
                 for node in info.nodes:
                     if reach[node.id]:
                         total += reach[node.id] * value(node.children[a])
+                row.append(total)
                 if best_value is None or total > best_value:
                     best, best_value = a, total
             choice[index] = best
+            if weight:
+                values[index] = [v / weight for v in row]
         return choice[index]
 
     def value(node: Node):
@@ -88,7 +108,7 @@ def best_response(tree: Tree, profile: list[list], player: int) -> tuple:
     best = value(tree.root)
     for info in tree.of(player):
         decide(info.index)
-    return best, choice
+    return best, choice, values
 
 
 def nash_conv(tree: Tree, profile: list[list]):

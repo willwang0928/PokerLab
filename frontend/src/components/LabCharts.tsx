@@ -10,7 +10,7 @@ const GRID = "rgba(255,255,255,0.06)";
 const ZERO = "rgba(255,255,255,0.28)";
 
 /** The chart's rendered width, so the SVG draws at 1:1 and text keeps its real size. */
-function useWidth(): [RefObject<HTMLDivElement | null>, number] {
+export function useWidth(): [RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement | null>(null);
   const [w, setW] = useState(DEFAULT_W);
   useLayoutEffect(() => {

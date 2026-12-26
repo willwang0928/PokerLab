@@ -196,10 +196,14 @@ def test_a_small_study_is_reproducible_and_complete(tmp_path):
     assert all(p.stat().st_size > 500 for p in paths)
 
 
-def test_the_application_does_not_import_the_research_module():
+def test_holdem_does_not_use_the_kuhn_agents():
+    """Kuhn poker is a separate mode: the opponents, coach and Lab never import it."""
     import subprocess
     import sys
 
-    code = "import sys, pokerlab.api.app; print('pokerlab.cfr' in sys.modules)"
+    code = (
+        "import sys, pokerlab.session, pokerlab.coach.review, pokerlab.coach.training,"
+        " pokerlab.lab.jobs; print('pokerlab.cfr' in sys.modules)"
+    )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
