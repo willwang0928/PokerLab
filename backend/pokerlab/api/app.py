@@ -59,6 +59,7 @@ from .schemas import (
     TrainingDifficulty,
 )
 from .store import SessionStore, StoreFull
+from .web import SecurityHeaders, error_headers, mount_frontend
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ def create_app(
     lab: LabJobs | None = None,
     rate_limit: RateLimiter | bool | None = None,
     lab_enabled: bool | None = None,
+    static_dir: str | None = None,
 ) -> FastAPI:
     """Build the API.
 
@@ -87,6 +89,8 @@ def create_app(
     started on the first experiment). ``rate_limit``: a :class:`RateLimiter`, ``False``
     for none, or ``None`` to follow ``POKERLAB_RATE_LIMIT``. ``lab_enabled`` (default:
     ``POKERLAB_LAB_ENABLED``, on) switches the Simulation Lab's endpoints off (503).
+    ``static_dir`` (default: ``POKERLAB_STATIC_DIR``) is a built frontend to serve from
+    the same origin (see :mod:`pokerlab.api.web`).
     """
     lab_jobs = lab if lab is not None else LabJobs()
 
@@ -96,6 +100,16 @@ def create_app(
         lab_jobs.shutdown()
 
     app = FastAPI(title="PokerLab API", version=__version__, lifespan=lifespan)
+    app.add_middleware(SecurityHeaders)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
+        # The client gets no internals. (Starlette re-raises the exception after this
+        # response is sent, so uvicorn logs the traceback on the server.)
+        return JSONResponse(
+            status_code=500, content={"detail": "Internal server error"}, headers=error_headers()
+        )
+
     app.state.lab = lab_jobs
     # Not ``store or ...``: an empty store is falsy because it defines __len__.
     sessions = store if store is not None else SessionStore()
@@ -608,6 +622,10 @@ def create_app(
             ],
         )
 
+    if static_dir is None:
+        static_dir = os.getenv("POKERLAB_STATIC_DIR", "").strip() or None
+    if static_dir:
+        mount_frontend(app, static_dir)  # last: its catch-all route must not hide the API
     return app
 
 

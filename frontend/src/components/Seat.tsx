@@ -182,14 +182,18 @@ export function Seat({
 
         {/* last action / thinking and made-hand tags, tucked under the plate */}
         <div className="absolute left-1/2 top-full z-10 -mt-2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap">
-          <AnimatePresence mode="popLayout">
+          {/* The old and new tag share one grid cell, so they cross-fade in place. (Not
+              AnimatePresence's "popLayout" mode: it injects a <style> element, which the
+              Content Security Policy blocks.) */}
+          <div className="grid justify-items-center">
+          <AnimatePresence>
             {(thinking || label) && (
               <motion.div
                 key={thinking ? "thinking" : `${label}-${pulse.ring?.id ?? 0}`}
                 initial={{ opacity: 0, y: -4, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                className={`rounded-full px-3 py-[3px] text-[11px] font-bold uppercase tracking-wider shadow-lg ${
+                className={`[grid-area:1/1] rounded-full px-3 py-[3px] text-[11px] font-bold uppercase tracking-wider shadow-lg ${
                   thinking ? "bg-slate-800 text-slate-200 ring-1 ring-white/10" : actionTone(player.last_action)
                 }`}
               >
@@ -206,6 +210,7 @@ export function Seat({
               </motion.div>
             )}
           </AnimatePresence>
+          </div>
           {handDesc && (
             <motion.div
               key={handDesc}
