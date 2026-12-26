@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { type DecisionLog, profileApi } from "../lib/api";
 
 const n = (x: number, word: string) => `${x.toLocaleString("en-US")} ${word}${x === 1 ? "" : "s"}`;
+const size = (b: number) => (b < 1e6 ? `${Math.ceil(b / 1000)} KB` : `${(b / 1e6).toFixed(1)} MB`);
 
 /** What the decision log holds, and its export. */
 export function DecisionLogPanel({
@@ -34,7 +35,7 @@ export function DecisionLogPanel({
     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/5 pt-3 text-[12px] text-slate-400" data-testid="decision-log">
       <span className="mr-auto">
         Decision log: {n(log.decisions, "decision")} from {n(log.hands, "hand")}
-        {log.unfinished_hands > 0 && <> ({log.unfinished_hands} unfinished)</>}, {(log.bytes / 1e6).toFixed(1)} MB on this server.
+        {log.unfinished_hands > 0 && <> ({log.unfinished_hands} unfinished)</>}, {size(log.bytes)} on this server.
         {log.full && <span className="text-amber-300"> The log is full; new decisions are no longer added.</span>}
         {error && (
           <span className="text-amber-200" role="alert">

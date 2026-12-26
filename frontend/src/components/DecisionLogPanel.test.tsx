@@ -20,7 +20,7 @@ it("shows what is stored and exports it", async () => {
   server((url) => (url.endsWith("/export") ? new Response("zip") : Response.json(LOG)));
   const save = vi.fn();
   render(<DecisionLogPanel token="k" version={0} save={save} />);
-  expect((await screen.findByTestId("decision-log")).textContent).toContain("56 decisions from 23 hands (1 unfinished)");
+  expect((await screen.findByTestId("decision-log")).textContent).toContain("56 decisions from 23 hands (1 unfinished), 61 KB");
   fireEvent.click(screen.getByText("Export decisions"));
   await waitFor(() => expect(save).toHaveBeenCalledWith("pokerlab-decisions.zip", expect.anything()));
 });
