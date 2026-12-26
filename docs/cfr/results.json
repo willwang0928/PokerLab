@@ -1,0 +1,304 @@
+{
+ "seeds": 10,
+ "exact": {
+  "value": "-1/18",
+  "exploitability": "0",
+  "bet_probability_ranges": {
+   "J:": [
+    "0",
+    "1/3"
+   ],
+   "Q:": [
+    "0",
+    "0"
+   ],
+   "K:": [
+    "0",
+    "1"
+   ],
+   "Q:p": [
+    "0",
+    "0"
+   ],
+   "Q:b": [
+    "1/3",
+    "1/3"
+   ],
+   "K:p": [
+    "1",
+    "1"
+   ],
+   "K:b": [
+    "1",
+    "1"
+   ],
+   "J:p": [
+    "1/3",
+    "1/3"
+   ],
+   "J:b": [
+    "0",
+    "0"
+   ]
+  },
+  "decks": [
+   {
+    "cards": 3,
+    "nodes": 55,
+    "infosets": 12,
+    "value": "-1/18",
+    "exploitability": "0"
+   },
+   {
+    "cards": 4,
+    "nodes": 109,
+    "infosets": 16,
+    "value": "-1/24",
+    "exploitability": "0"
+   },
+   {
+    "cards": 5,
+    "nodes": 181,
+    "infosets": 20,
+    "value": "-1/15",
+    "exploitability": "0"
+   },
+   {
+    "cards": 6,
+    "nodes": 271,
+    "infosets": 24,
+    "value": "-11/180",
+    "exploitability": "0"
+   }
+  ]
+ },
+ "convergence": [
+  {
+   "algorithm": "cfr",
+   "runs": 1,
+   "checkpoints": [
+    {
+     "iterations": 10,
+     "nodes_touched": 550,
+     "exploitability": 0.09621,
+     "min": 0.09621,
+     "max": 0.09621
+    },
+    {
+     "iterations": 100,
+     "nodes_touched": 5500,
+     "exploitability": 0.02567,
+     "min": 0.02567,
+     "max": 0.02567
+    },
+    {
+     "iterations": 1000,
+     "nodes_touched": 55000,
+     "exploitability": 0.007269,
+     "min": 0.007269,
+     "max": 0.007269
+    },
+    {
+     "iterations": 10000,
+     "nodes_touched": 550000,
+     "exploitability": 0.002318,
+     "min": 0.002318,
+     "max": 0.002318
+    }
+   ],
+   "slope": -0.54,
+   "value": -0.055546,
+   "distance_to_equilibrium": 0.00994,
+   "alpha": 0.208
+  },
+  {
+   "algorithm": "cfr-alt",
+   "runs": 1,
+   "checkpoints": [
+    {
+     "iterations": 10,
+     "nodes_touched": 1100,
+     "exploitability": 0.0687,
+     "min": 0.0687,
+     "max": 0.0687
+    },
+    {
+     "iterations": 100,
+     "nodes_touched": 11000,
+     "exploitability": 0.008226,
+     "min": 0.008226,
+     "max": 0.008226
+    },
+    {
+     "iterations": 1000,
+     "nodes_touched": 110000,
+     "exploitability": 0.0009376,
+     "min": 0.0009376,
+     "max": 0.0009376
+    },
+    {
+     "iterations": 10000,
+     "nodes_touched": 1100000,
+     "exploitability": 0.0001133,
+     "min": 0.0001133,
+     "max": 0.0001133
+    }
+   ],
+   "slope": -0.93,
+   "value": -0.055564,
+   "distance_to_equilibrium": 0.000749,
+   "alpha": 0.202
+  },
+  {
+   "algorithm": "cfr+",
+   "runs": 1,
+   "checkpoints": [
+    {
+     "iterations": 10,
+     "nodes_touched": 1100,
+     "exploitability": 0.03269,
+     "min": 0.03269,
+     "max": 0.03269
+    },
+    {
+     "iterations": 100,
+     "nodes_touched": 11000,
+     "exploitability": 0.001194,
+     "min": 0.001194,
+     "max": 0.001194
+    },
+    {
+     "iterations": 1000,
+     "nodes_touched": 110000,
+     "exploitability": 8.737e-05,
+     "min": 8.737e-05,
+     "max": 8.737e-05
+    },
+    {
+     "iterations": 10000,
+     "nodes_touched": 1100000,
+     "exploitability": 9.633e-06,
+     "min": 9.633e-06,
+     "max": 9.633e-06
+    }
+   ],
+   "slope": -1.17,
+   "value": -0.055556,
+   "distance_to_equilibrium": 5.32e-05,
+   "alpha": 0.223
+  },
+  {
+   "algorithm": "external",
+   "runs": 10,
+   "checkpoints": [
+    {
+     "iterations": 100,
+     "nodes_touched": 1267,
+     "exploitability": 0.08177,
+     "min": 0.0443,
+     "max": 0.1614
+    },
+    {
+     "iterations": 1000,
+     "nodes_touched": 12634,
+     "exploitability": 0.02493,
+     "min": 0.01148,
+     "max": 0.04563
+    },
+    {
+     "iterations": 10000,
+     "nodes_touched": 126286,
+     "exploitability": 0.009081,
+     "min": 0.005162,
+     "max": 0.01712
+    },
+    {
+     "iterations": 100000,
+     "nodes_touched": 1259170,
+     "exploitability": 0.002911,
+     "min": 0.001177,
+     "max": 0.004888
+    }
+   ],
+   "slope": -0.48,
+   "value": -0.055552,
+   "distance_to_equilibrium": 0.00754,
+   "alpha": 0.157
+  },
+  {
+   "algorithm": "outcome",
+   "runs": 10,
+   "checkpoints": [
+    {
+     "iterations": 100,
+     "nodes_touched": 840,
+     "exploitability": 0.2365,
+     "min": 0.1664,
+     "max": 0.3093
+    },
+    {
+     "iterations": 1000,
+     "nodes_touched": 8551,
+     "exploitability": 0.08805,
+     "min": 0.06109,
+     "max": 0.1508
+    },
+    {
+     "iterations": 10000,
+     "nodes_touched": 86300,
+     "exploitability": 0.02996,
+     "min": 0.02211,
+     "max": 0.04566
+    },
+    {
+     "iterations": 100000,
+     "nodes_touched": 862113,
+     "exploitability": 0.006138,
+     "min": 0.004275,
+     "max": 0.009876
+    }
+   ],
+   "slope": -0.52,
+   "value": -0.056083,
+   "distance_to_equilibrium": 0.0318,
+   "alpha": 0.103
+  }
+ ],
+ "matches": [
+  {
+   "opponent": "uniform random",
+   "exploitability": 0.4583,
+   "exact equilibrium": 0.1111,
+   "cfr+": 0.1482,
+   "external": 0.138
+  },
+  {
+   "opponent": "always bets and calls",
+   "exploitability": 0.3333,
+   "exact equilibrium": 0.1111,
+   "cfr+": 0.1111,
+   "external": 0.112
+  },
+  {
+   "opponent": "never bets or calls",
+   "exploitability": 1.0,
+   "exact equilibrium": 0.1111,
+   "cfr+": 0.1853,
+   "external": 0.1659
+  },
+  {
+   "opponent": "bets and calls with K only",
+   "exploitability": 0.25,
+   "exact equilibrium": 0.0,
+   "cfr+": 0.0,
+   "external": 0.0008
+  },
+  {
+   "opponent": "K always, Q half the time",
+   "exploitability": 0.125,
+   "exact equilibrium": 0.0556,
+   "cfr+": 0.0277,
+   "external": 0.0357
+  }
+ ]
+}
