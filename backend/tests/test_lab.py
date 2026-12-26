@@ -506,6 +506,7 @@ def test_cancel_keeps_finished_sessions(monkeypatch):
         assert v["status"] == "cancelled"
         m = v["report"]["matchups"][0]
         assert not m["complete"] and 200 <= m["hands"] < 800
+        assert v["report"]["complete"] is False and v["report"]["stopped_by"] == "user"
         # A partial result is never cached.
         again = lab.submit(cfg("basic", "random", hands=800, session_hands=100), ME)
         assert not again["matchups"][0]["cached"]
@@ -689,3 +690,13 @@ def test_a_dead_worker_is_replaced_and_results_are_unchanged(tmp_path, monkeypat
     assert sorted(r.session for r in got) == list(range(8))  # each session exactly once
     expected = R.matchup_report(c, "aggressive", "basic", blocks(c, "aggressive", "basic"))
     assert R.matchup_report(c, "aggressive", "basic", got) == expected
+
+
+def test_a_round_robin_with_a_missing_matchup_is_incomplete():
+    """Stopped before every pairing ran: the experiment and its cells say so."""
+    c = cfg("basic", "random", "folder", hands=200)
+    full = J.run(c)
+    assert full["complete"] is True and full["stopped_by"] is None
+    assert all(cell["complete"] for cell in full["round_robin"]["cells"])
+    partial = R.experiment_report(c, full["matchups"][:2], stopped_by="user")
+    assert partial["complete"] is False and partial["stopped_by"] == "user"

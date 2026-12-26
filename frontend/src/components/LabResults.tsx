@@ -1,5 +1,5 @@
 import { count, divergingColor, pct, signed, symmetricScale } from "../lib/analytics";
-import { headline, intervalText, pText, rate, reductionText, roundNice, VERDICT_TONE, verdictSentence } from "../lib/lab";
+import { headline, intervalText, provisional, pText, rate, reductionText, roundNice, stoppedText, VERDICT_TONE, verdictSentence } from "../lib/lab";
 import type { LabStyle, MatchupReport, RoundRobinReport } from "../types";
 import { ConvergenceChart, TrajectoryChart } from "./LabCharts";
 
@@ -13,7 +13,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 /** One matchup: verdict, interval, duplicate efficiency, charts and playing styles. */
-export function MatchupDetail({ m }: { m: MatchupReport }) {
+export function MatchupDetail({ m, stoppedBy }: { m: MatchupReport; stoppedBy?: "user" | "time_limit" | null }) {
   const e = m.estimate;
   const level = Math.round(e.level * 100);
   const reduction = reductionText(m);
@@ -24,8 +24,14 @@ export function MatchupDetail({ m }: { m: MatchupReport }) {
           <h3 id={`h-${m.a}-${m.b}`} className="font-display text-[19px] font-bold text-amber-50" data-testid="matchup-headline">
             {headline(m)}
           </h3>
-          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${VERDICT_TONE[e.verdict]}`}>
-            {e.verdict === "unclear" ? "Within the noise" : e.verdict === "insufficient" ? "Too few hands" : "Clear difference"}
+          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${VERDICT_TONE[e.verdict]}`} data-testid="matchup-verdict">
+            {e.verdict === "unclear"
+              ? "Within the noise"
+              : e.verdict === "insufficient"
+                ? "Too few hands"
+                : provisional(m)
+                  ? "Provisional"
+                  : "Clear difference"}
           </span>
           {!m.complete && (
             <span className="rounded-full bg-orange-500/15 px-2.5 py-1 text-xs font-semibold text-orange-100 ring-1 ring-orange-400/30">
@@ -76,9 +82,8 @@ export function MatchupDetail({ m }: { m: MatchupReport }) {
             </li>
           )}
           {!m.complete && (
-            <li>
-              This run was stopped early. If it was stopped because of how the result looked, the interval overstates the
-              certainty.
+            <li className="text-orange-200" data-testid="matchup-incomplete">
+              Incomplete: {count(m.hands)} of the {count(m.planned_hands)} planned hands. {stoppedText(stoppedBy)}
             </li>
           )}
         </ul>
@@ -241,12 +246,16 @@ export function RoundRobin({
                       <button
                         type="button"
                         onClick={() => onSelect(pair)}
-                        aria-label={`${labels[r]} against ${labels[c]}: ${signed(cell.bb_per_100)} bb/100${cell.significant ? ", clear difference" : ", not clear"}`}
+                        aria-label={`${labels[r]} against ${labels[c]}: ${signed(cell.bb_per_100)} bb/100${cell.complete === false ? ", provisional (stopped early)" : cell.significant ? ", clear difference" : ", not clear"}`}
                         className={`flex h-10 w-16 flex-col items-center justify-center rounded text-slate-50 ${active ? "ring-2 ring-amber-200" : ""}`}
                         style={{ background: divergingColor(cell.bb_per_100, scale) }}
                       >
-                        <span className={cell.significant ? "font-bold" : "text-slate-200/80"}>{signed(cell.bb_per_100, 0)}</span>
-                        {cell.significant && <span className="text-[9px] leading-none">clear</span>}
+                        <span className={cell.significant && cell.complete !== false ? "font-bold" : "text-slate-200/80"}>{signed(cell.bb_per_100, 0)}</span>
+                        {cell.complete === false ? (
+                          <span className="text-[9px] leading-none">partial</span>
+                        ) : (
+                          cell.significant && <span className="text-[9px] leading-none">clear</span>
+                        )}
                       </button>
                     </td>
                   );
@@ -259,6 +268,9 @@ export function RoundRobin({
           Blue: the row strategy won; orange: it lost. <b className="font-semibold text-slate-300">Clear</b> means the difference
           holds after a Holm correction for the {rr.comparisons} comparisons, so the chance of any false "clear" in the table
           stays at 5%. Select a cell for the matchup.
+          {cells.size > 0 && [...cells.values()].some((c) => c.complete === false) && (
+            <> <b className="font-semibold text-orange-200">Partial</b> marks a matchup that was stopped early: its result is provisional and carries no such guarantee.</>
+          )}
         </p>
       </section>
     </div>

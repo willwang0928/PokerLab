@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../lib/api";
-import { cliCommand, configTitle, duration, headline, pText, reductionText, sessionCount, verdictSentence } from "../lib/lab";
+import { cliCommand, configTitle, duration, headline, pText, reductionText, sessionCount, stoppedText, verdictSentence } from "../lib/lab";
 import fixture from "../test/lab.fixture.json";
 import type { LabInfo, LabJob, MatchupReport } from "../types";
 import { LabView } from "./LabView";
@@ -158,6 +158,55 @@ describe("Simulation Lab", () => {
     localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
     render(<LabView api={mockApi({ get: vi.fn().mockResolvedValue(stopped) })} pollMs={10} />);
     expect(await screen.findByTestId("lab-time-limit")).toHaveTextContent(/time limit \(20 min\)/);
+  });
+
+  it("marks a stopped experiment as incomplete and its verdict as provisional", async () => {
+    const m = { ...(H2H.report!.matchups[0] as MatchupReport), complete: false, hands: 1200, planned_hands: 4000 };
+    expect(headline(m)).toBe("v0.1 bot was ahead of Maniac");
+    expect(verdictSentence(m)).toMatch(/^In the hands that ran, .* provisional, not a conclusion\.$/);
+    expect(stoppedText("user")).toMatch(/overstate the certainty/);
+    expect(stoppedText("time_limit")).toMatch(/did not depend on the results/);
+
+    const stopped = {
+      ...H2H,
+      status: "cancelled",
+      stopped_by: "user",
+      report: { ...H2H.report!, complete: false, stopped_by: "user", matchups: [m] },
+    };
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
+    const api = mockApi({ get: vi.fn().mockResolvedValue(stopped) });
+    render(<LabView api={api} pollMs={10} />);
+    expect(await screen.findByTestId("lab-incomplete")).toHaveTextContent(/Incomplete experiment: the results below are provisional/);
+    expect(screen.getByTestId("matchup-verdict")).toHaveTextContent("Provisional");
+    expect(screen.getByTestId("matchup-verdict")).not.toHaveTextContent("Clear difference");
+    expect(screen.getByTestId("matchup-incomplete")).toHaveTextContent("1,200 of the 4,000 planned hands");
+    expect(screen.getByText("Run the full planned experiment:")).toBeInTheDocument();
+
+    const clicks: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push(this.download);
+    });
+    URL.createObjectURL ??= () => "blob:x";
+    URL.revokeObjectURL ??= () => undefined;
+    fireEvent.click(screen.getByRole("button", { name: "Deals (CSV)" }));
+    await waitFor(() => expect(clicks).toEqual([`pokerlab-lab-${H2H.id}-incomplete.csv`]));
+    click.mockRestore();
+  });
+
+  it("marks stopped matchups in a round robin as partial, not clear", async () => {
+    const rr = RR.report!.round_robin!;
+    const first = rr.cells[0];
+    const cells = rr.cells.map((c) =>
+      (c.row === first.row && c.col === first.col) || (c.row === first.col && c.col === first.row)
+        ? { ...c, significant: true, complete: false }
+        : c,
+    );
+    const stopped = { ...RR, status: "cancelled", report: { ...RR.report!, complete: false, round_robin: { ...rr, cells } } };
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(RR.id));
+    render(<LabView api={mockApi({ get: vi.fn().mockResolvedValue(stopped) })} pollMs={10} />);
+    const matrix = await screen.findByTestId("matrix");
+    expect(within(matrix).getAllByRole("button", { name: /provisional \(stopped early\)/ })).toHaveLength(2);
+    expect(matrix).toHaveTextContent(/Partial marks a matchup that was stopped early/);
   });
 
   it("shows progress and a live chart while running, and can stop", async () => {

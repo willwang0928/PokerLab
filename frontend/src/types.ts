@@ -836,6 +836,8 @@ export interface RoundRobinCell {
   p_value: number;
   p_holm: number;
   significant: boolean;
+  /** False when the matchup was stopped early: its verdict is provisional. */
+  complete?: boolean;
 }
 
 export interface RoundRobinReport {
@@ -850,6 +852,9 @@ export interface LabReport {
   config: LabConfig;
   matchups: MatchupReport[];
   round_robin: RoundRobinReport | null;
+  /** Every planned matchup ran every planned hand (absent in reports before v0.5.0). */
+  complete?: boolean;
+  stopped_by?: "user" | "time_limit" | null;
   settings: { level: number; min_clusters: number; precision_target: number; hands_per_unit: number };
 }
 

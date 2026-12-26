@@ -571,7 +571,7 @@ class LabJobs:
                 m.report = R.matchup_report(cfg, m.a, m.b, list(m.blocks.values()))
             if m.report is not None:
                 reports.append(m.report)
-        job.report = R.experiment_report(cfg, reports) if reports else None
+        job.report = R.experiment_report(cfg, reports, job.stopped_by) if reports else None
         job.status = status
         job.error = error
         job.finished = time.time()

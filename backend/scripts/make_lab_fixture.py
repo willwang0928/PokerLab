@@ -34,7 +34,9 @@ def finish(client: TestClient, body: dict) -> dict:
 
 def main(path: str) -> None:
     out: dict = {}
-    with TestClient(create_app(lab=LabJobs(workers=0))) as c:
+    # Any well-formed client key: the experiments belong to it (see pokerlab.api.owner).
+    headers = {"X-PokerLab-Client": "fixture-" + "x" * 32}
+    with TestClient(create_app(lab=LabJobs(workers=0)), headers=headers) as c:
         out["info"] = c.get("/api/lab/strategies").json()
         out["info"]["workers"] = 6  # as on a typical machine
         out["h2h"] = finish(c, {"strategies": ["aggressive", "basic"], "hands": 4000, "seed": 42})

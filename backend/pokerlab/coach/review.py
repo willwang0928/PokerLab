@@ -26,6 +26,13 @@ from ..engine import Action, Event, LegalActions
 from .analysis import GRADES, analyze
 from .spot import Spot, villain_reads
 
+# Reviews are pure-Python CPU work (0.5-1.5 s each), and one process runs Python code on
+# one core at a time (the GIL). With several reviews computing at once they all finish
+# late, and every game request in between waits behind them. Computing one at a time
+# across the server finishes them in order (a lower average wait for the same total
+# work) and leaves game requests competing with at most one. Results are unchanged.
+_COMPUTE = threading.Lock()
+
 
 @dataclass(slots=True)
 class _Decision:
@@ -137,7 +144,8 @@ class HandCoach:
         # computing the same review again.
         with self._review_lock:
             if hand.review is None:
-                hand.review = build_review(hand, self.big_blind, self.names, self.iterations)
+                with _COMPUTE:
+                    hand.review = build_review(hand, self.big_blind, self.names, self.iterations)
             return hand.review
 
 

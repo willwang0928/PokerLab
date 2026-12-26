@@ -179,10 +179,14 @@ def test_a_job_that_outruns_its_estimate_is_stopped_at_the_time_limit(monkeypatc
         assert "time limit" in v["error"]
         m = v["report"]["matchups"][0]
         assert not m["complete"] and 0 < m["hands"] < 4000  # finished sessions reported
+        # The experiment says it is incomplete, and why, so clients show it as provisional.
+        assert v["report"]["complete"] is False and v["report"]["stopped_by"] == "time_limit"
         # A partial result is never cached, and the next job runs normally.
         again = lab.submit(LabConfig.build(**SMALL), "a")
         assert not again["matchups"][0]["cached"]
-        assert _wait(lab, again["id"], "a")["status"] == "done"
+        done = _wait(lab, again["id"], "a")
+        assert done["status"] == "done" and done["report"]["complete"] is True
+        assert done["report"]["stopped_by"] is None
     finally:
         lab.shutdown()
 

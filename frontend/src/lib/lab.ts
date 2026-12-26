@@ -39,14 +39,20 @@ export function intervalText(e: Pick<LabEstimateStats, "low" | "high">): string 
   return `${signed(e.low, 1)} to ${signed(e.high, 1)}`;
 }
 
-type Named = { a_label: string; b_label: string; estimate: LabEstimateStats };
+type Named = { a_label: string; b_label: string; estimate: LabEstimateStats; complete?: boolean };
+
+/** A stopped run is not the planned experiment: its "difference" is only provisional. */
+export function provisional(m: { complete?: boolean }): boolean {
+  return m.complete === false;
+}
 
 export function headline(m: Named): string {
+  const ahead = provisional(m) ? "was ahead of" : "beats";
   switch (m.estimate.verdict) {
     case "a_better":
-      return `${m.a_label} beats ${m.b_label}`;
+      return `${m.a_label} ${ahead} ${m.b_label}`;
     case "b_better":
-      return `${m.b_label} beats ${m.a_label}`;
+      return `${m.b_label} ${ahead} ${m.a_label}`;
     case "unclear":
       return "No clear difference";
     default:
@@ -77,7 +83,18 @@ export function verdictSentence(m: Named & { hands: number }): string {
   const winner = e.verdict === "a_better" ? m.a_label : m.b_label;
   const loser = e.verdict === "a_better" ? m.b_label : m.a_label;
   const lo = e.verdict === "a_better" ? e.low! : -e.high!;
+  if (provisional(m))
+    return `In the hands that ran, ${winner} was ahead of ${loser} by at least ${signed(lo, 1).replace("+", "")} bb/100 (${level}% interval for ${m.a_label}: ${iv}). The run was stopped early, so this is provisional, not a conclusion.`;
   return `${winner} wins by at least ${signed(lo, 1).replace("+", "")} bb/100 against ${loser} (the ${level}% interval for ${m.a_label} is ${iv}, entirely ${e.verdict === "a_better" ? "above" : "below"} zero).`;
+}
+
+/** Why a stopped experiment's numbers carry weaker guarantees than a finished one's. */
+export function stoppedText(stoppedBy: "user" | "time_limit" | null | undefined): string {
+  const why =
+    stoppedBy === "time_limit"
+      ? "It reached this server's time limit. That stop did not depend on the results, so each interval still describes the hands that ran, but it is wider than planned, and an adaptive strategy may have too few sessions for its interval to be reliable."
+      : "It was stopped before the end. If it was stopped because of how the results looked, the intervals and p-values overstate the certainty: stopping when a difference appears makes a false “clear difference” more likely.";
+  return `${why} Run the full experiment before drawing a conclusion.`;
 }
 
 /** Round to two significant figures ("2,300", not "2,287"). */

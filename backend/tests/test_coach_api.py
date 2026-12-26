@@ -129,3 +129,40 @@ def test_practice_a_spot_from_a_review(client):
     assert a.status_code == 200 and a.json()["analysis"]["chosen"] == "call"
     bad = {**spot, "board": "Th7c2h5d"}
     assert client.post("/api/training/practice", json={"spot": bad}).status_code == 400
+
+
+def test_reviews_compute_one_at_a_time_across_games(monkeypatch):
+    """Reviews are CPU-bound; computing them one at a time keeps game requests (which
+    share the process) from waiting behind many at once. Load-test result, v0.5.0."""
+    import threading
+    import time
+
+    from pokerlab.coach import review as R
+
+    running, peak, lock = 0, 0, threading.Lock()
+
+    def slow(hand, *args, **kw):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return {"hand_number": hand.number}
+
+    monkeypatch.setattr(R, "build_review", slow)
+    coaches = [R.HandCoach(0, 1, 5, 10) for _ in range(4)]
+    hands = [R._Hand(i, (1000, 1000), 0) for i in range(4)]
+    out: list = [None] * 4
+
+    def go(i):
+        out[i] = coaches[i].review_hand(hands[i])
+
+    threads = [threading.Thread(target=go, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak == 1
+    assert [o["hand_number"] for o in out] == [0, 1, 2, 3]

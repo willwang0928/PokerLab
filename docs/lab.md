@@ -275,6 +275,17 @@ correction from the runs the server completes.
   keeping the cores busy; the next experiment starts a fresh pool. Results are unaffected:
   only complete sessions are reported, and sessions are deterministic. Sessions run in
   the server process (`POKERLAB_LAB_WORKERS=0`) cannot be interrupted and finish first.
+* **A stopped experiment is provisional.** Its report says `complete: false` and why it
+  stopped (`stopped_by`: `user` or `time_limit`), and the app labels it "Incomplete":
+  verdicts read "Provisional" or "was ahead of" instead of "Clear difference" or
+  "beats", round-robin cells read "partial" instead of "clear", and the CSV file name
+  ends in `-incomplete`. The reasons: it has fewer hands than its precision was planned
+  for; an adaptive strategy may have fewer than 10 sessions, too few for the clustered
+  interval; and if a person stopped it *because of how the results looked*, the
+  intervals and p-values no longer have their stated error rates (optional stopping
+  makes false "clear differences" more likely). A stop at the time limit does not depend
+  on the results, so its intervals still describe the hands that ran; they are just
+  wider. Partial results are never cached.
 * **Estimated and actual time.** A server can refuse experiments whose *estimated* time
   exceeds a budget (`POKERLAB_LAB_MAX_SECONDS`); the estimate is a cost model and can be
   wrong, so the *actual* run time is limited separately. See

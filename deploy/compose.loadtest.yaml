@@ -1,0 +1,12 @@
+# FOR LOAD TESTS ONLY, never on a public server. Publishes the app on 127.0.0.1:8001 and
+# also trusts X-Forwarded-For from the Docker gateway (172.31.255.1), so that
+# backend/scripts/loadtest.py --forwarded can give each simulated player its own address
+# (and so its own rate limits), as real players behind Caddy would have.
+#
+#   docker compose --env-file deploy/pokerlab.env -f compose.yaml -f deploy/compose.loadtest.yaml up -d
+services:
+  app:
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      FORWARDED_ALLOW_IPS: 172.31.255.2,172.31.255.1

@@ -274,6 +274,7 @@ def round_robin(cfg: LabConfig, matchups: Sequence[dict]) -> dict | None:
                     "p_value": e["p_value"],
                     "p_holm": p_adj,
                     "significant": sig,
+                    "complete": m["complete"],  # a stopped matchup's verdict is provisional
                 }
             )
             parts[row].append((sign * e["bb_per_100"], e["se"], e["df"]))
@@ -287,11 +288,22 @@ def round_robin(cfg: LabConfig, matchups: Sequence[dict]) -> dict | None:
     return {"league": league, "cells": cells, "comparisons": len(usable)}
 
 
-def experiment_report(cfg: LabConfig, matchups: Sequence[dict]) -> dict:
+def experiment_report(
+    cfg: LabConfig, matchups: Sequence[dict], stopped_by: str | None = None
+) -> dict:
+    """The whole experiment. ``complete`` is true only when every planned matchup ran
+    every planned hand. A stopped experiment (``stopped_by`` "user" or "time_limit")
+    reports what finished, but it is not the planned experiment: fewer hands than its
+    precision was planned for, possibly too few sessions for a clustered interval, and,
+    when someone stopped it after watching the results, intervals and p-values whose
+    error rates no longer hold (optional stopping). Clients show it as provisional."""
+    complete = len(matchups) == len(cfg.matchups) and all(m["complete"] for m in matchups)
     return {
         "version": __version__,
         "protocol": PROTOCOL,
         "config": cfg.view(),
+        "complete": complete,
+        "stopped_by": None if complete else stopped_by,
         "matchups": list(matchups),
         "round_robin": round_robin(cfg, matchups),
         "settings": {

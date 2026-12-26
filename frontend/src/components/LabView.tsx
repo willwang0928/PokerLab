@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { count, signed } from "../lib/analytics";
 import { ApiError, labApi } from "../lib/api";
-import { cliCommand, configLine, configTitle, duration, FAMILY_LABEL, HAND_PRESETS, newSeed, rate, sessionCount } from "../lib/lab";
+import { cliCommand, configLine, configTitle, duration, FAMILY_LABEL, HAND_PRESETS, newSeed, rate, sessionCount, stoppedText } from "../lib/lab";
 import type { LabConfig, LabEstimate, LabInfo, LabJob, LabJobSummary, LabStrategy } from "../types";
 import { TrajectoryChart } from "./LabCharts";
 import { MatchupDetail, RoundRobin } from "./LabResults";
@@ -189,13 +189,13 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
   };
 
   // Fetched with the client key and saved from memory (a link could not send the key).
-  const downloadDeals = async (id: string) => {
+  const downloadDeals = async (id: string, incomplete: boolean) => {
     try {
       const blob = await api.deals(id);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `pokerlab-lab-${id}.csv`;
+      a.download = `pokerlab-lab-${id}${incomplete ? "-incomplete" : ""}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -244,7 +244,7 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
             setForm({ ...c, strategies: c.strategies[0] === c.strategies[1] && c.strategies.length === 2 ? [c.strategies[0]] : c.strategies });
             void run(c);
           }}
-          onDownload={() => void downloadDeals(job.id)}
+          onDownload={() => void downloadDeals(job.id, job.report?.complete === false)}
         />
       )}
       {recent.length > 0 && (
@@ -542,6 +542,12 @@ function Experiment({
             {job.error}
           </p>
         )}
+        {report?.complete === false && (
+          <p className="mt-3 max-w-3xl rounded-xl bg-orange-500/10 px-3 py-2 text-sm text-orange-100 ring-1 ring-orange-400/25" data-testid="lab-incomplete">
+            <b className="font-semibold">Incomplete experiment: the results below are provisional.</b>{" "}
+            {stoppedText(report.stopped_by ?? job.stopped_by)}
+          </p>
+        )}
 
         {job.matchups.length > 1 && (
           <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-3" data-testid="lab-matchups">
@@ -579,7 +585,7 @@ function Experiment({
 
         {!active && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span>Reproduce exactly:</span>
+            <span>{report?.complete === false ? "Run the full planned experiment:" : "Reproduce exactly:"}</span>
             <code className="rounded bg-black/30 px-2 py-1 font-mono text-[11px] text-slate-200" data-testid="lab-cli">
               {cmd}
             </code>
@@ -598,7 +604,7 @@ function Experiment({
       </div>
 
       {rr && <RoundRobin rr={rr} labels={labels} order={order} selected={pair} onSelect={onPair} />}
-      {chosen && <MatchupDetail key={`${chosen.a}|${chosen.b}`} m={chosen} />}
+      {chosen && <MatchupDetail key={`${chosen.a}|${chosen.b}`} m={chosen} stoppedBy={report?.stopped_by ?? job.stopped_by} />}
       {rr && !chosen && <p className="px-1 text-xs text-slate-500">Select a cell in the table to see that matchup in detail.</p>}
     </section>
   );
