@@ -1,0 +1,35 @@
+# HTTPS in front of PokerLab. Caddy obtains and renews the certificate itself (Let's
+# Encrypt) as soon as POKERLAB_DOMAIN points at this machine and ports 80 and 443 are
+# open. With POKERLAB_DOMAIN=localhost it uses a locally trusted certificate instead.
+# Client addresses: no proxy in front of Caddy is trusted (Caddy's default: no
+# trusted_proxies), so an X-Forwarded-For header sent by a client is discarded and
+# replaced by the real address. Do not add trusted_proxies unless another proxy or a
+# load balancer really sits in front, and then only its address.
+
+{$POKERLAB_DOMAIN} {
+	encode zstd gzip
+
+	# PokerLab sets the Content Security Policy and the other security headers itself.
+	# HSTS belongs here, where HTTPS is known to be on.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Via
+	}
+
+	# Largest legitimate request: an upload of 200 hand records (a few MB).
+	request_body {
+		max_size 10MB
+	}
+
+	reverse_proxy app:8000
+
+	# No access log. If you add one, delete the client key header from it, which is a
+	# credential:
+	#   log {
+	#   	format filter {
+	#   		request>headers>X-Pokerlab-Client delete
+	#   		request>headers>Authorization delete
+	#   	}
+	#   }
+}

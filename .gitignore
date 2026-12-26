@@ -32,3 +32,6 @@ backend/data/
 
 # Calibration simulation cache (python -m pokerlab.calibration)
 .calibration-cache/
+
+# Deployment settings (copied from deploy/public.env.example)
+deploy/*.env

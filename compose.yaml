@@ -1,0 +1,93 @@
+# PokerLab on one machine: Caddy (HTTPS) in front of a single PokerLab process, plus a
+# backup job. See docs/deployment.md.
+#
+#   cp deploy/public.env.example deploy/pokerlab.env   # then set POKERLAB_DOMAIN
+#   docker compose --env-file deploy/pokerlab.env up -d --build
+#
+# Only Caddy is reachable from outside. The app has no published port, and it trusts
+# forwarded client addresses only from Caddy's fixed address on the private network.
+
+name: pokerlab
+
+x-hardened: &hardened
+  read_only: true            # code and system files cannot be changed at run time
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  init: true                 # reaps Lab worker processes and forwards signals
+
+services:
+  app:
+    <<: *hardened
+    build: .
+    image: pokerlab:${POKERLAB_IMAGE_TAG:-local}
+    restart: unless-stopped
+    env_file:
+      - path: deploy/pokerlab.env
+        required: false
+    environment:
+      # Caddy's address below: the only client whose X-Forwarded-For is believed.
+      FORWARDED_ALLOW_IPS: 172.31.255.2
+    volumes:
+      - data:/data
+    networks:
+      edge:
+        ipv4_address: 172.31.255.3
+    stop_grace_period: 15s
+    # Optional ceilings, e.g. on a 2 GB machine:
+    # mem_limit: 1500m
+    # cpus: 2
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${POKERLAB_HTTP_PORT:-80}:80"
+      - "${POKERLAB_HTTPS_PORT:-443}:443"
+      - "${POKERLAB_HTTPS_PORT:-443}:443/udp"
+    environment:
+      POKERLAB_DOMAIN: ${POKERLAB_DOMAIN:?set POKERLAB_DOMAIN in deploy/pokerlab.env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # certificates: keep, or Let's Encrypt rate limits apply
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.31.255.2
+
+  backup:
+    <<: *hardened
+    image: pokerlab:${POKERLAB_IMAGE_TAG:-local}
+    restart: unless-stopped
+    depends_on: [app]
+    # A verified backup at start and then every POKERLAB_BACKUP_EVERY seconds (daily).
+    command:
+      - python
+      - -m
+      - pokerlab.backup
+      - loop
+      - --every
+      - "${POKERLAB_BACKUP_EVERY:-86400}"
+      - --keep
+      - "${POKERLAB_BACKUP_KEEP:-14}"
+    volumes:
+      - data:/data
+      - backups:/backups
+    network_mode: none        # it needs no network at all
+    healthcheck:
+      disable: true
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.255.0/28
+
+volumes:
+  data:
+  backups:
+  caddy_data:
+  caddy_config:

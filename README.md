@@ -314,7 +314,18 @@ npm run dev                            # http://localhost:5173 (proxies /api to 
 ```
 </details>
 
-Configuration is optional. See [`.env.example`](.env.example). To let other people use your server, read [`docs/deployment.md`](docs/deployment.md) first: it must run as a single process, and it explains the isolation between users, the resource limits (`POKERLAB_RATE_LIMIT`, `POKERLAB_LAB_MAX_SECONDS`, …) and suggested public settings ([`deploy/public.env.example`](deploy/public.env.example)). Progress is stored in `backend/data/pokerlab.sqlite3` by default (`POKERLAB_DATA_DIR` or `POKERLAB_DB` to change it); back it up by copying the file while the server is stopped. Deleting it removes every profile, and the browsers that still hold progress offer to save it again.
+Configuration is optional. See [`.env.example`](.env.example). Progress is stored in `backend/data/pokerlab.sqlite3` by default (`POKERLAB_DATA_DIR` or `POKERLAB_DB` to change it); `python -m pokerlab.backup create` takes a verified backup while the server runs, and `restore` puts one back. Deleting the database removes every profile, and the browsers that still hold progress offer to save it again.
+
+### Running it for other people
+
+One Docker image serves the API and the built app from a single origin; Docker Compose puts Caddy (automatic HTTPS) in front of it and adds daily verified backups:
+
+```bash
+cp deploy/public.env.example deploy/pokerlab.env   # set POKERLAB_DOMAIN
+docker compose --env-file deploy/pokerlab.env up -d --build
+```
+
+Read [`docs/deployment.md`](docs/deployment.md) first. The server must run as a single process. That page also covers the isolation between users, the resource limits, the security headers, backups and restoring, load-test results, and hosting.
 
 ## Testing
 
@@ -428,7 +439,7 @@ Games (`/api/sessions/...`) and Lab experiments (`/api/lab/experiments...`) belo
 
 Each response includes `steps`: one event plus a state snapshot for every change, which the UI replays to drive its animations. Showdown events list each player's best five cards (`best`), and `pot_awarded` events list the winning cards (`cards`).
 
-Illegal actions return `400` with an explanation. Out-of-turn or out-of-state requests return `409`. Interactive docs are served at `/docs`.
+Illegal actions return `400` with an explanation. Out-of-turn or out-of-state requests return `409`. Interactive docs are served at `/docs`. With `POKERLAB_STATIC_DIR` set (as in the Docker image), the same server also serves the built frontend at `/`.
 
 ## Roadmap
 
@@ -444,7 +455,8 @@ Illegal actions return `400` with an explanation. Out-of-turn or out-of-state re
 - **Games and experiments are private to the browser that started them.** Ownership comes from an anonymous client key (a random 256-bit value in the browser's local storage, sent only in the `X-PokerLab-Client` header, never in a URL, never logged; the server keeps only its SHA-256 hash). Anyone else's request for that game or experiment, including reviews, hand records, cancelling, deleting and CSV exports, gets `404`. Each browser may hold 5 games (a sixth replaces its own least recently used one) and one queued or running experiment; a full server refuses new games (`503`) rather than ending someone's live game. Anyone can make up a new key, so this is isolation between users, not protection against abuse: that is the job of the per-IP rate limits (`POKERLAB_RATE_LIMIT=1`, see [`docs/deployment.md`](docs/deployment.md)).
 - A profile key is a bearer secret: anyone with it, and access to the same server, can read and change that profile. It is kept in the browser's local storage, shown only on request, sent only in the `Authorization` header (never in URLs, so it does not appear in server logs), and stored on the server only as a SHA-256 hash.
 - The API checks every record, caps request sizes and the number of records per profile, and allows browser requests only from the configured origins (`POKERLAB_CORS_ORIGINS`).
-- There are no user accounts or passwords. A public server needs HTTPS in front of it, the settings in [`deploy/public.env.example`](deploy/public.env.example), and a single server process (games and experiments live in its memory); see [`docs/deployment.md`](docs/deployment.md).
+- There are no user accounts or passwords. A public server needs HTTPS in front of it, the settings in [`deploy/public.env.example`](deploy/public.env.example), and a single server process (games and experiments live in its memory); the Compose setup provides all three, see [`docs/deployment.md`](docs/deployment.md).
+- Every response carries a strict Content Security Policy (scripts, styles and requests only from the site itself) and the usual hardening headers; unexpected errors return no internals.
 
 ## License
 
