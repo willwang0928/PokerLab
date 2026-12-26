@@ -130,7 +130,7 @@ def compute_adjustments(model: PlayerModel, weight: float) -> Adjustments:
             # more, expect more folds) was measured and removed: against the v0.1 bot it
             # cost 66 ± 17 bb/100 and against the "folder" style it gained nothing,
             # while the downward shift added about +90 bb/100 against a calling station
-            # (2026-11-08 controlled matches; see README).
+            # (2026-11-08 controlled matches; see CHANGELOG.md, 0.3.4).
             call_scale = _clamp(((1 - est) / (1 - ref)) ** weight, 0.6, 1.3)
             if dev < 0:
                 fold_shift = weight * max(dev, -MAX_FOLD_SHIFT)

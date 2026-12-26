@@ -3,7 +3,9 @@
 PokerLab runs on your own machine with no configuration. This page covers what changes
 when a server is shared: how users are kept apart, what limits protect the server, how
 it is packaged (one Docker image, Caddy for HTTPS, automatic backups), how it performs
-under load, and the steps to put it on a public address.
+under load, and where to host it. **Step-by-step instructions** (server setup, staging
+password, updates, rollback, monitoring, restoring) are in
+[`operations.md`](operations.md).
 
 ## The architecture imposes one process
 
@@ -40,7 +42,8 @@ it, along with access to that browser's running games and experiments (as after 
 restart). Anyone can make up a new key, so keys isolate users from one another; they do
 not stop abuse. The rate limits below do that.
 
-Learning progress uses a separate key (`Authorization: Bearer`, see the README), stored
+Learning progress uses a separate key (`Authorization: Bearer`, see
+[Security and privacy](../README.md#security-and-privacy)), stored
 in SQLite.
 
 ## Limits
@@ -59,6 +62,11 @@ in SQLite.
 | Lab worker priority | workers run at lower CPU priority (`nice` +10), so games and reviews come first | `POKERLAB_LAB_NICE` (0 to disable) |
 | Requests per IP | see below; `429` with `Retry-After` | `POKERLAB_RATE_LIMIT=1` (off by default) |
 | The Lab itself | can be switched off (`503` on its endpoints) | `POKERLAB_LAB_ENABLED=0` |
+
+The setup form starts from an experiment that fits the budget (with the public settings,
+Advanced against Intermediate over 4,000 hands instead of 10,000). An experiment stopped
+by the time limit is reported without a verdict; see "Stopped experiments" in
+[`lab.md`](lab.md).
 
 **Estimated versus actual time.** The budget is checked against the Lab's *estimate*: a
 cost model of each strategy, corrected by the run times this server has observed. An
@@ -99,6 +107,9 @@ These are fixed windows held in memory, at most 20,000 counters (expired ones ar
 under a flood of distinct addresses the oldest are forgotten early rather than letting
 memory grow). Edit `DEFAULT_RULES` in `backend/pokerlab/api/ratelimit.py` to change them.
 
+IPv6 clients are counted by their /64 network, which is what one household or server
+normally holds; counting single addresses would limit nobody.
+
 **Client addresses behind a proxy.** The limiter uses only the connection address uvicorn
 reports, and never reads `X-Forwarded-For` itself (any client can send that header).
 uvicorn replaces the connection address with the forwarded one only for connections from
@@ -112,7 +123,7 @@ ignored. Every client behind one proxy that does *not* forward addresses shares 
 The [`Dockerfile`](../Dockerfile) builds a single image in three stages: the React app
 is compiled with Node, the backend is installed into a virtualenv with the exact
 versions in [`backend/requirements.lock`](../backend/requirements.lock), and only those
-two results are copied onto `python:3.13-slim`. No compiler, Node, npm, pip, tests or
+two results are copied onto `python:3.13-slim-trixie`. No compiler, Node, npm, pip, tests or
 sources end up in it.
 
 * **One origin.** The API also serves the compiled app (`POKERLAB_STATIC_DIR`, see
@@ -149,27 +160,46 @@ server log only.
 
 | Service | What it does |
 |---|---|
-| `caddy` | HTTPS on ports 80/443. It gets and renews a Let's Encrypt certificate itself, redirects HTTP to HTTPS, compresses responses, adds HSTS and limits request bodies to 10 MB ([`deploy/Caddyfile`](../deploy/Caddyfile)). |
+| `caddy` | HTTPS on ports 80/443. It gets and renews a Let's Encrypt certificate itself, redirects HTTP to HTTPS, asks for the staging password, compresses responses, adds HSTS and limits request bodies to 10 MB ([`deploy/caddy/Caddyfile`](../deploy/caddy/Caddyfile)). |
 | `app` | PokerLab. No published port: it is reachable only through Caddy. |
-| `backup` | A verified backup of the database at start and then daily, keeping 14 (no network access). |
+| `backup` | A verified backup of the database at start and then daily, keeping 14 (no network access). Its health check fails when the newest backup is over 26 h old. |
 
 ```sh
-cp deploy/public.env.example deploy/pokerlab.env    # set POKERLAB_DOMAIN
-docker compose --env-file deploy/pokerlab.env up -d --build
-docker compose ps                                   # app should be "healthy"
+./deploy/pokerlab.sh init pokerlab.example.org   # writes deploy/pokerlab.env, prints the password
+./deploy/pokerlab.sh deploy
 ```
+
+All three run with a read-only filesystem, no privilege escalation, no Linux
+capabilities (Caddy keeps the one for ports 80 and 443), and memory, process and log-size
+limits. All restart by themselves after a crash or a reboot.
+
+### Who may use the site
+
+`POKERLAB_ACCESS=staging` (the default, also if the setting is missing) puts a user name
+and password in front of everything except `/api/health`; `public` opens the site. An
+unlisted address is not protection: certificate transparency logs publish every host name
+that gets a certificate, within minutes.
+
+The password check is Caddy's `basic_auth`, and it buys a cookie holding a random 256-bit
+token ([`staging.caddy`](../deploy/caddy/access/staging.caddy)). The cookie is needed
+because browsers send a basic-auth password in the `Authorization` header, which PokerLab
+itself uses for the profile key: with plain basic auth, playing works but saving progress
+is refused. Missing secrets or a misspelled setting stop Caddy from starting. Everyone
+shares one password; it is a gate for testers, not user accounts.
 
 **Forwarded addresses are believed only from Caddy.** The containers share a private
 network (`172.31.255.0/28`) where Caddy has the fixed address `172.31.255.2`, and the
 app's `FORWARDED_ALLOW_IPS` is exactly that address. Caddy itself trusts no proxy in
 front of it, so it discards any `X-Forwarded-For` a client sends and passes on the real
 address. A client therefore cannot choose its rate-limit identity, and nothing but Caddy
-can reach the app. (If the subnet clashes with one on the host, change both addresses
+can reach the app. The site is published on IPv4 only: the private network has no IPv6, so Docker would relay
+IPv6 visitors from its own address and they would all share one rate limit. (If the subnet clashes with one on the host, change both addresses
 and `FORWARDED_ALLOW_IPS` together.)
 
 **Logs.** Caddy writes no access log. If you add one, delete the `X-PokerLab-Client` and
 `Authorization` headers from it (the Caddyfile shows how): they are credentials.
-PokerLab's own log has the request line and status, never headers.
+PokerLab's own log has the client address, request line and status, never headers. Each
+container keeps at most 5 log files of 10 MB.
 
 ### Backups and restoring
 
@@ -196,13 +226,13 @@ docker compose exec backup python -m pokerlab.backup list
 docker compose stop app
 docker compose run --rm --no-deps backup python -m pokerlab.backup restore /backups/<file>
 docker compose start app
-# Copy the backups off the machine (do this regularly; a machine can be lost):
+# Copy the backups to the current directory by hand:
 docker compose cp backup:/backups ./pokerlab-backups
 ```
 
 The backups live on a separate Docker volume on the same disk. That covers mistakes and
-corruption, not the loss of the machine: also turn on the hosting provider's server
-backups or copy `/backups` elsewhere (above). The restore procedure was tested on the
+corruption, not the loss of the machine: `./deploy/pokerlab.sh offsite` copies them
+elsewhere every day once configured ([`operations.md`](operations.md), section 9). The restore procedure was tested on the
 running stack (see "Staging verification").
 
 ### Updating dependencies
@@ -225,12 +255,17 @@ behind a reverse proxy on the same machine with the settings at the end of
 [`deploy/public.env.example`](../deploy/public.env.example) (`POKERLAB_STATIC_DIR`
 pointing at `frontend/dist`), and schedule `python -m pokerlab.backup create` daily.
 
-## Performance (measured)
+## Performance
+
+### Measured
+
+Everything in this subsection was measured with simulated players on one test machine.
+No real people and no rented server were involved.
 
 Load test, 2026-12-25: the Compose stack from this repository in a Linux VM with **2
 vCPUs and 2 GB of memory** (similar to the smallest cloud servers), running on an
-older laptop that was also busy with other work, so a cloud server should do at least
-as well. Simulated players come from `backend/scripts/loadtest.py`, each with its own
+older laptop that was also busy with other work. A rented server may be faster or
+slower; it has not been measured. Simulated players come from `backend/scripts/loadtest.py`, each with its own
 client key and address. Each one plays at **one decision per second**, plus a review
 after every hand, a training question every 4 hands and progress uploads, which is
 several times faster than a person plays. Each level ran for 60 s. Latencies are
@@ -249,9 +284,8 @@ about 100% CPU (one core of two) and at most 82 MiB of memory. Idle, the app use
 50 MiB, Caddy 14 MiB and the backup job 17 MiB.
 
 **The bottleneck is the coach's review.** One review costs about 1 s of CPU here, and
-a single process runs Python code on one core at a time. The server therefore produces
-about 60 reviews a minute, however many players there are; from 5 fast players on,
-reviews queue. Memory is not a concern (under 120 MiB).
+a single process runs Python code on one core at a time. The highest rate reached was 66
+hands reviewed per minute (at 20 players); from 5 fast players on, reviews queue. Memory is not a concern (under 120 MiB).
 
 **What was changed because of it.** The first run computed reviews in parallel
 threads. Every gameplay request then waited behind all of them: at 20 players, the
@@ -259,13 +293,6 @@ gameplay median was 537 ms and the p95 2.8 s. Reviews now compute one at a time 
 the server (`pokerlab/coach/review.py`). That changes scheduling only, not results.
 Gameplay went to 72 ms median and 447 ms p95 at 20 players, and throughput rose 20%
 (55 → 66 hands/min), because reviews finish in order instead of all finishing late.
-
-**What it means for real players.** A person plays 1–2 hands a minute heads-up. One
-server process can review about 60 hands a minute, so about **30–60 people actively
-playing at once** before reviews queue. Gameplay stays responsive past that point;
-reviews take longer. To go further, the next step would be moving reviews to a worker
-process so they use another core (as the Lab already does). That is not needed at
-launch.
 
 **With a Lab simulation running** (Advanced vs Intermediate, 1 worker, nice +10)
 the app container uses both cores (median 194% CPU). Gameplay stayed similar (96 ms
@@ -290,6 +317,19 @@ players from one address hit the review limit (60/min, shared by the review and
 hand-record requests): about 30 reviewed hands per minute per address, i.e. roughly
 15–30 people at a human pace. If many players share an address, raise `review` in
 `DEFAULT_RULES`.
+
+### Extrapolated (not measured)
+
+How many real people one server can carry is an estimate that rests on an assumption
+nobody has checked: that a person plays 1–2 hands a minute. Dividing the measured
+throughput (about 60 reviewed hands a minute) by that gives **roughly 30–60 people
+playing at the same moment** before reviews start to queue. It has not been tested: the
+largest load test had 20 simulated players for one minute per level, on one machine.
+Real play is burstier than the simulation, players may be faster, a Lab run halves review
+speed, and a rented CPU may differ. The "15–30 people" behind one shared address, above,
+is the same kind of estimate. Do not advertise a capacity before measuring it on the
+real server. If reviews do queue, playing itself stayed responsive in the test; the next
+step would be moving reviews to a worker process.
 
 Run it yourself (needs the load-test override, which publishes the app on
 127.0.0.1:8001 and trusts the Docker gateway's forwarded addresses; **never use it on
@@ -317,73 +357,39 @@ into the running stack (see "Backups and restoring").
 
 ## Hosting
 
-Prices as listed on 2026-12-25, excluding VAT; check them before buying. The workload
-is one always-on process using under 150 MB of memory, CPU-heavy at times (reviews,
-Lab simulations), plus a small SQLite file that must persist.
+Checked on 2026-12-25 on the providers' own pages unless noted; prices exclude tax.
+Prices and stock change: check again before paying. PokerLab needs one always-on Linux
+server with 2 vCPUs (one for games and reviews, one for the Lab) and 2 GB of memory or
+more, and it is CPU-heavy at times.
 
-| Option | Plan | Price/month | CPU / memory | Storage | HTTPS & domain | Effort | Sustained CPU (Lab) |
-|---|---|---|---|---|---|---|---|
-| **Hetzner Cloud** | CX23 (x86) or CAX11 (Arm) | **€5.99** / €6.49 incl. IPv4; backups add ~20% | 2 shared vCPU / 4 GB | 40 GB NVMe (+20 TB traffic) | Caddy (this repo) + any domain | A Linux VM: install Docker, `compose up` | Good: shared but not throttled |
-| DigitalOcean | Basic 2 vCPU / 2 GB | $18; backups +20–30% | 2 shared vCPU / 2 GB | 60 GB SSD | Caddy + any domain | Same as Hetzner | Good |
-| Hetzner (US) | CPX11 (Ashburn, Hillsboro) | €17.99 | 2 vCPU / 2 GB | 40 GB | Caddy + any domain | Same | Good |
-| Fly.io | shared-cpu-2x 2 GB + 1 GB volume | ~$13.55 | 2 shared vCPU / 2 GB | volume $0.15/GB, snapshots | Built-in TLS, custom domains | `fly launch` with the Dockerfile; one Machine only | Shared CPUs are meant for bursts; a sustained Lab run is throttled. `performance-1x` (2 GB) is $33 |
-| Render | Standard 1 CPU / 2 GB + disk | $25 + $0.25/GB | 1 CPU / 2 GB | disk $0.25/GB | Built-in TLS, custom domains | Dockerfile deploy; disk disables zero-downtime deploys | One CPU: reviews and Lab share it |
-| Railway | Hobby + usage | ~$5 + ~$20/vCPU-month + $10/GB RAM | metered | volume $0.15/GB | Built-in TLS, custom domains | Dockerfile deploy | Sustained CPU makes usage costly |
+| Option | Plan | Per month | Included | Can it be ordered? |
+|---|---|---|---|---|
+| **OVHcloud US** | VPS-1: 2 vCores / 4 GB / 40 GB NVMe | **from $4.54**; about $5.35 without a commitment (from a [review site](https://bestusavps.com/reviews/ovh/), not OVH's page) | IPv4, weekly backup, DDoS protection, Ubuntu 24.04 | No stock warning on the product page. The order form could not be read, so confirm price, term and US location there |
+| **DigitalOcean** | Basic, 2 vCPU / 2 GB / 60 GB SSD | **$18**; weekly backups +20% = $21.60 | hourly billing, no commitment | Nothing on the page says otherwise |
+| Hetzner | CX23 or CAX11: 2 vCPU / 4 GB / 40 GB | €5.99 / €6.49; backups +20% | EU only | **No**: "currently unavailable" for the whole CX and CAX range |
+| Hetzner | CPX22 (EU) 2 vCPU / 4 GB; CPX11 (US) 2 vCPU / 2 GB | from €16.99; €17.99 | | Unclear: the page shows the same "unavailable" text under these plans |
+| netcup | VPS 500 G12.5: 2 vCore / 4 GB / 64 GB | €8.26 on a 12-month contract | | No warning; needs a contract |
+| Akamai (Linode) | Shared 4 GB: 2 vCPU / 4 GB | $24 | hourly billing | No warning |
 
-**Recommendation: one Hetzner Cloud CX23 (or CAX11) running the Compose setup, about
-€7.20 a month with Hetzner's server backups (roughly $8), plus a domain (about
-$10–15 a year).** It has the most memory and CPU for the money: 2 vCPUs, so reviews
-and a Lab worker each get a core, and 4 GB of memory where PokerLab uses under 150 MB.
-The Compose files here need no changes. Its servers are in Europe (Germany, Finland),
-which adds roughly 100 ms per request for US players. That is not noticeable in a
-turn-based game. If US hosting is required, a DigitalOcean 2 vCPU droplet (about $22
-with backups) runs the same files.
+**Recommendation: OVHcloud US VPS-1, on the monthly plan without a commitment.** It is the
+cheapest suitable server that appears to be available, and has twice the memory of the
+$18 alternatives. It replaces the earlier recommendation, Hetzner's CX23, which cannot be
+ordered at the moment. **If OVH's order form shows no US stock or a much higher price,
+take the DigitalOcean server**: about four times the price, but simple to order, billed by
+the hour and easy to delete. The setup is identical on any Ubuntu server.
 
-The Hetzner product page showed the CX23 and CAX11 as temporarily out of stock in
-some locations on 2026-12-25; another location (FSN, NBG or HEL), or the Arm CAX11,
-may be available. The image builds on Arm as well; build it on the server.
+PokerLab has not been run on either. OVH's page does not say how its shared CPUs behave
+under sustained load, which is what a Lab experiment produces; the staging period is the
+time to find out, before any commitment.
 
-Platform services (Fly.io, Render, Railway) remove server maintenance but cost more
-for this workload. Their pricing or CPU limits suit idle web apps, not sustained
-simulations. They also need adapting: they terminate TLS themselves (no Caddy), so
-`FORWARDED_ALLOW_IPS` must name their proxy, and backups would go to their volume
-snapshots.
+Platform services (Fly.io, Render, Railway) would remove server maintenance, but cost more
+for this always-on, CPU-heavy workload, and need changes: they terminate TLS themselves
+(no Caddy, so no staging password from this repository), `FORWARDED_ALLOW_IPS` would have
+to name their proxy, and backups would work differently.
 
-## Launching publicly
-
-These steps need your accounts and cost money, so none has been done.
-
-1. **Buy the server.** Hetzner Cloud → new project → server CX23 (or CAX11), image
-   Ubuntu 24.04 LTS (or newer), add your SSH key, enable Backups.
-2. **Point the domain at it.** At the registrar, an `A` record (and `AAAA` for IPv6)
-   for e.g. `pokerlab.example.org` → the server's address. Wait until `dig
-   pokerlab.example.org` returns it.
-3. **Prepare the server** (as root over SSH):
-   ```sh
-   apt update && apt -y upgrade && apt -y install ufw git
-   curl -fsSL https://get.docker.com | sh     # Docker Engine and Compose (2.24 or newer)
-   ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw enable
-   adduser --disabled-password pokerlab && usermod -aG docker pokerlab
-   ```
-   (Docker's published ports bypass ufw rules. Only Caddy publishes ports here, and
-   those are meant to be public.)
-4. **Install PokerLab** (as `pokerlab`):
-   ```sh
-   git clone https://github.com/willwang0928/PokerLab.git && cd PokerLab
-   cp deploy/public.env.example deploy/pokerlab.env
-   nano deploy/pokerlab.env              # POKERLAB_DOMAIN=pokerlab.example.org
-   docker compose --env-file deploy/pokerlab.env up -d --build
-   docker compose --env-file deploy/pokerlab.env ps    # app "healthy"
-   ```
-5. **Check it.** Open `https://pokerlab.example.org`: the padlock is valid, a hand
-   plays, and the coach reviews it. Then:
-   `curl -sI https://pokerlab.example.org | grep -i -E "strict-transport|content-security"`.
-   `docker compose --env-file deploy/pokerlab.env logs backup` should show a backup.
-6. **Practise a restore once**, as in "Backups and restoring", and copy a backup off
-   the server.
-7. **Updating later:** `git pull && docker compose --env-file deploy/pokerlab.env up
-   -d --build`. Live games and running experiments end; saved progress stays.
-   Announce it, or deploy when few people are playing.
+**A domain** is not needed for staging: a free `sslip.io` name for the server's address
+gets a normal certificate. Buy one (roughly $10–15 a year) before inviting the public. The
+reasons are in [`operations.md`](operations.md), section 3.
 
 ## Not covered yet
 
@@ -394,9 +400,23 @@ These steps need your accounts and cost money, so none has been done.
 * **One process.** It does not scale beyond one machine, and a deploy or restart ends
   live games and experiments (about 20 s of downtime).
 * **Reviews are capacity-limited** (about 60 a minute per server; see Performance).
-* **Monitoring and alerts** (uptime checks, disk space, failed backups) are not set
-  up; an external uptime check on `/api/health` is the first thing to add.
-* **Off-site backups** are manual (`docker compose cp`); the server's own backups cover
-  losing the machine.
-* **The base images** (`python:3.13-slim`, `node:24`, `caddy:2.11`) need occasional
-  rebuilds for security updates: `docker compose build --pull`.
+* **Alerts reach you, not a fix.** Monitoring reports a problem within about 20 minutes;
+  someone still has to act. A hung container is reported, not restarted.
+* **Off-site backups and alerts need accounts**, and do nothing until configured
+  ([`operations.md`](operations.md)).
+* **Security updates need a deploy.** `./deploy/pokerlab.sh deploy` rebuilds on the newest
+  base images and fetches the newest Caddy 2.11; do it monthly even without code changes.
+
+## Dependency check (2026-12-25)
+
+* **Python packages** (`pip-audit` on `requirements.lock`): no known vulnerabilities.
+* **Frontend**: nothing in what is shipped to browsers. Two development tools had
+  advisories (Vite's development server, critical; parse5, high) and were updated.
+* **App image** (Trivy, high and critical): no critical findings and nothing with a fix
+  available. The rest are in Debian's base system, mostly command-line tools and an SQLite
+  extension (FTS5) that PokerLab does not use. `pip` and its bundled libraries were removed from the image.
+* **Caddy 2.11.9 image**: 9 high findings in Caddy itself and its libraries, mostly denial
+  of service, and more in Alpine tools it does not use. No newer image existed; deploys
+  pick one up when it appears.
+* **Secrets**: none found in the image; `deploy/pokerlab.env`, `deploy/rclone.conf` and
+  databases are ignored by git and by the image build.
