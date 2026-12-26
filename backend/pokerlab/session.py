@@ -16,6 +16,7 @@ from .ai.difficulty import DEFAULT_DIFFICULTY, Difficulty, make_agent
 from .ai.equity_agent import EquityAgent
 from .ai.player_model import MIN_OPPORTUNITIES
 from .coach.review import HandCoach
+from .decisions import from_play
 from .engine import Action, Event, HoldemHand, IllegalActionError
 from .equity import STREET_BOARD_SIZES, EquityResult, calculate_equity
 from .evaluator import best_five, evaluate
@@ -99,6 +100,9 @@ class HeadsUpSession:
         # Serialises requests for this session (the API runs handlers on a threadpool).
         # hand number -> what is needed to build its history record (see hand_record)
         self._recent: dict[int, dict[str, Any]] = {}
+        # The human's latest decision as a decision-log row (see pokerlab.decisions).
+        self.last_decision: dict[str, Any] | None = None
+        self._decision_index = 0  # within the hand
         self.lock = threading.RLock()
         self.last_active = time.monotonic()
 
@@ -117,6 +121,7 @@ class HeadsUpSession:
         self._equity_cache = {}
         self._runout = False  # True once hands are turned up for an all-in runout
         self._adaptation_notes = []
+        self._decision_index = 0
         self.log = []
         self.result = None
         self.status = SessionStatus.IN_HAND
@@ -141,15 +146,24 @@ class HeadsUpSession:
         if self.hand.to_act != HUMAN:
             raise SessionStateError("It is not your turn")
         self._steps = []
+        self.last_decision = None
         # Recorded before applying: the action may end the hand, which closes the review.
-        self.coach.record(
-            Observation.from_hand(self.hand, HUMAN), self.hand.legal_actions(), action
-        )
+        obs, legal = Observation.from_hand(self.hand, HUMAN), self.hand.legal_actions()
+        spot = self.coach.record(obs, legal, action)
+        before = len(self.hand.events)
         try:
             self.hand.apply(action)  # raises IllegalActionError on bad input
         except IllegalActionError:
             self.coach.discard_last()
             raise
+        if spot is not None:
+            done = next(e.data for e in self.hand.events[before:] if e.type == "action")
+            self.last_decision = from_play(
+                session=self.id, hand_number=self.hand_number, index=self._decision_index,
+                t_ms=time.time() * 1000, spot=spot, obs=obs, legal=legal, action=done,
+                difficulty=self.config.difficulty.value, adaptive=self.config.adaptive,
+            )  # fmt: skip
+            self._decision_index += 1
         self._run_ai()
         return self._steps
 

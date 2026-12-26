@@ -40,7 +40,7 @@ To keep it in the Dock, open it, then right-click its icon → Options → Keep 
 |---|---|
 | App (about 30 MB) | `/Applications/PokerLab.app` |
 | Saved progress | `~/Library/Application Support/PokerLab/pokerlab.sqlite3` |
-| Backups, made at each update; newest 5 kept | `~/Library/Application Support/PokerLab/backups` |
+| Backups, daily when used and at each update; newest 14 kept | `~/Library/Application Support/PokerLab/backups` |
 | The window's copy of progress, and its profile key | `~/Library/WebKit/io.github.willwang0928.pokerlab` |
 | Log of this run and the previous one | `~/Library/Logs/PokerLab` |
 

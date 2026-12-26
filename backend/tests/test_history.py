@@ -417,7 +417,7 @@ def test_a_schema_1_database_is_migrated_and_keeps_its_records(db_path):
     _, rec = play(["AhKh", "QsQd"], "Kd7c2h4s9d", MULTI)
     assert store.add_hands(p, [(rec, summarize(rec))]) == 1
     version = store._conn().execute("SELECT value FROM meta WHERE key='schema_version'")
-    assert version.fetchone()[0] == str(S.SCHEMA_VERSION) == "2"
+    assert version.fetchone()[0] == str(S.SCHEMA_VERSION) == "3"
 
 
 def test_the_record_endpoint_over_a_real_session(db_path):

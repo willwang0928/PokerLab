@@ -106,7 +106,7 @@ if [ -n "$was" ]; then
 fi
 if [ -f "$DATA/pokerlab.sqlite3" ]; then
   echo "Backing up saved progress ..."
-  "${clean[@]}" "$PY" -s -P -m pokerlab.backup create --db "$DATA/pokerlab.sqlite3" --dir "$DATA/backups" --keep 5
+  "${clean[@]}" "$PY" -s -P -m pokerlab.backup create --db "$DATA/pokerlab.sqlite3" --dir "$DATA/backups" --keep 14
 fi
 mkdir -p "$DEST"
 if [ -e "$APP" ]; then mv "$APP" "$work/old.app"; fi

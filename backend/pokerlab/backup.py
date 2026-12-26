@@ -1,8 +1,8 @@
 """Backups of the progress database, and restoring them: ``python -m pokerlab.backup``.
 
 **What is backed up.** Only the SQLite progress database (profiles, training answers,
-graded decisions, hand histories). Live games and Lab experiments are in memory and are
-not meant to survive a restart (see ``docs/deployment.md``).
+graded decisions, hand histories, the decision log). Live games and Lab experiments are in
+memory and are not meant to survive a restart (see ``docs/deployment.md``).
 
 **How.** SQLite's online backup API copies a consistent snapshot while the server keeps
 running and writing (no need to stop it, and no risk of copying a half-written WAL). The
@@ -46,6 +46,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,7 +57,7 @@ log = logging.getLogger("pokerlab.backup")
 
 PREFIX = "pokerlab-"
 SUFFIX = ".sqlite3.gz"
-TABLES = ("profiles", "answers", "decisions", "hands")
+TABLES = ("profiles", "answers", "decisions", "hands", "decision_log")
 DEFAULT_KEEP = 14
 RETRY = 300.0  # seconds before trying again after a failed or impossible backup
 MAX_AGE = 26 * 3600.0
@@ -224,6 +225,52 @@ def loop(db_path: str | None, dest: str | Path | None, keep: int, every: float) 
         except Exception:  # keep running: the next attempt may succeed
             log.exception("backup failed")
         time.sleep(wait)
+
+
+class AutoBackup:
+    """Backups made by the server itself, for the Mac app, which has no backup service: one
+    when it starts and then as time passes, whenever the newest is older than ``every``
+    seconds. Runs in the background; a failure is logged and tried again later."""
+
+    CHECK = 600.0
+
+    def __init__(self, db_path: str, every: float, keep: int = DEFAULT_KEEP):
+        self.db_path, self.every, self.keep = db_path, every, keep
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="auto-backup", daemon=True)
+
+    @classmethod
+    def from_env(cls) -> AutoBackup | None:
+        """Per ``POKERLAB_AUTO_BACKUP_HOURS`` (unset or 0: off) and ``POKERLAB_BACKUP_KEEP``."""
+        hours = float(os.getenv("POKERLAB_AUTO_BACKUP_HOURS", "").strip() or 0)
+        keep = int(os.getenv("POKERLAB_BACKUP_KEEP", "").strip() or DEFAULT_KEEP)
+        return cls(default_path(), hours * 3600, keep) if hours > 0 else None
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(8)  # let a backup being written finish
+
+    def check(self) -> bool:
+        """Back up if one is due; returns whether it did."""
+        dest = default_dir(self.db_path)
+        old = age(dest)
+        if not Path(self.db_path).is_file() or (old is not None and old < self.every):
+            return False
+        r = create(self.db_path, dest, self.keep)
+        log.info("backup %s (%d bytes)", Path(r["file"]).name, r["bytes"])
+        return True
+
+    def _run(self) -> None:
+        while True:
+            try:
+                self.check()
+            except Exception:  # never disturb the server
+                log.exception("automatic backup failed")
+            if self._stop.wait(self.CHECK):
+                return
 
 
 def main(argv: list[str] | None = None) -> int:

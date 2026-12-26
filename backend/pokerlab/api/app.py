@@ -6,6 +6,7 @@ import logging
 import os
 import random
 import sqlite3
+import tempfile
 import threading
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -17,10 +18,12 @@ from pydantic import TypeAdapter, ValidationError
 
 from .. import __version__
 from ..analytics import DIFFICULTIES, analyze
+from ..backup import AutoBackup
 from ..coach import training
 from ..coach.evaluation import evaluate_training
 from ..coach.leaks import find_leaks
 from ..coach.spot import Spot, SpotError
+from ..decisions import SUMMARY_WINDOW, rows_of, tendencies, write_zip
 from ..engine import Action, IllegalActionError
 from ..equity import calculate_equity
 from ..history import SUMMARY_VERSION, HistoryError, replay, summarize, validate_record
@@ -93,11 +96,25 @@ def create_app(
     the same origin (see :mod:`pokerlab.api.web`).
     """
     lab_jobs = lab if lab is not None else LabJobs()
+    owns_progress = progress is None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        nonlocal progress
+        backups = AutoBackup.from_env()
+        if backups is not None:
+            _progress()  # opened (and migrated) before the first backup looks at it
+            backups.start()
         yield
         lab_jobs.shutdown()
+        if backups is not None:
+            backups.stop()
+        # Closing folds the write-ahead log into the database file. (A store passed in
+        # belongs to the caller.)
+        with progress_lock:
+            if owns_progress and progress is not None:
+                progress.close()
+                progress = None
 
     app = FastAPI(title="PokerLab API", version=__version__, lifespan=lifespan)
     app.add_middleware(SecurityHeaders)
@@ -287,6 +304,8 @@ def create_app(
             added = db.add_hands(profile, valid)
         except QuotaExceeded as exc:
             raise HTTPException(status_code=413, detail=str(exc)) from exc
+        # Decisions that were not logged while playing (no profile yet, storage down).
+        db.log_decisions(profile, [row for rec, _ in valid for row in rows_of(rec)])
         return {"added": added, "accepted": len(valid), "rejected": rejected}
 
     def _summaries(db: ProgressStore, profile: Profile, limit: int) -> list[dict[str, Any]]:
@@ -389,6 +408,52 @@ def create_app(
             ) from exc
         return {"record": record, "frames": frames}
 
+    # ------------------------------------------------------------------ decision log
+
+    def _log_decision(session: HeadsUpSession, authorization: str | None) -> None:
+        """Save the decision just made, if a profile key came with it. Never fails the move:
+        a row missed here is filled in when the finished hand is saved."""
+        row = session.last_decision
+        scheme, _, token = (authorization or "").partition(" ")
+        if row is None or scheme.lower() != "bearer" or not token.strip():
+            return
+        try:
+            db = _progress()
+            db.log_decisions(db.profile(token.strip()), [row])
+        except (ProfileNotFound, StorageUnavailable, sqlite3.Error) as exc:
+            log.warning("Decision not logged: %s: %s", type(exc).__name__, exc)
+
+    @app.get("/api/profile/decisions", dependencies=lim("profile"))
+    def decision_log(authorization: str | None = Header(None)) -> dict:
+        """What the decision log holds, and how often each action is taken by situation.
+        Tendencies use training data only, so evaluation data stays unseen."""
+        db, profile = _authed(authorization)
+        rows = db.recent_decisions(profile, "training", SUMMARY_WINDOW)
+        return {**db.decision_stats(profile), "tendencies": tendencies(rows)}
+
+    @app.get("/api/profile/decisions/export", dependencies=lim("profile"))
+    def export_decisions(authorization: str | None = Header(None)) -> StreamingResponse:
+        """All decision data as a zip file (see ``pokerlab.decisions``)."""
+        db, profile = _authed(authorization)
+        out = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)  # noqa: SIM115
+        try:
+            write_zip(db, profile, out)
+            out.seek(0)
+        except BaseException:
+            out.close()
+            raise
+
+        def chunks():
+            with out:
+                while data := out.read(256 * 1024):
+                    yield data
+
+        return StreamingResponse(
+            chunks(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="pokerlab-decisions.zip"'},
+        )
+
     @app.post(
         "/api/sessions",
         status_code=201,
@@ -444,7 +509,10 @@ def create_app(
         "/api/sessions/{session_id}/actions", response_model=PlayResponse, dependencies=lim("play")
     )
     def act(
-        session_id: str, req: ActionRequest, owner: str = Depends(require_owner)
+        session_id: str,
+        req: ActionRequest,
+        owner: str = Depends(require_owner),
+        authorization: str | None = Header(None),
     ) -> PlayResponse:
         session = _get(session_id, owner)
         with session.lock:
@@ -454,6 +522,7 @@ def create_app(
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
             except IllegalActionError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            _log_decision(session, authorization)
             return PlayResponse(state=session.view(), steps=[s.__dict__ for s in steps])
 
     @app.get("/api/sessions/{session_id}/hands/{hand_number}/review", dependencies=lim("review"))

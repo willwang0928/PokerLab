@@ -33,7 +33,13 @@ def db(tmp_path):
 def test_a_backup_restores_to_exactly_the_same_progress(db, tmp_path):
     path, store, key, profile = db
     r = B.create(path, tmp_path / "bk")
-    assert r["counts"] == {"profiles": 1, "answers": 50, "decisions": 1, "hands": 0}
+    assert r["counts"] == {
+        "profiles": 1,
+        "answers": 50,
+        "decisions": 1,
+        "hands": 0,
+        "decision_log": 0,
+    }
     assert Path(r["file"]).name.startswith("pokerlab-") and r["file"].endswith(".sqlite3.gz")
     before = store.records(profile, 1000)
     store.close()

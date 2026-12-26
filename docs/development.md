@@ -56,6 +56,8 @@ backend/pokerlab/
 ├── session.py        heads-up match: hand sequencing, AI turns, per-seat views, log, coach
 ├── storage.py        SQLite progress store: profiles (hashed keys), append-only records, integrity checks
 ├── backup.py         verified backups and restoring
+├── decisions.py      the decision log: rows, training/evaluation split, tendencies, export (docs/decision-data.md)
+├── cfr/              game theory research on Kuhn poker, command line only (docs/cfr.md)
 └── api/              FastAPI app, schemas, session store, ownership, rate limits, static files and headers
 
 frontend/src/
@@ -95,6 +97,8 @@ Games (`/api/sessions/...`) and Lab experiments (`/api/lab/experiments...`) belo
 | `POST` | `/api/training/answer` | `{"id", "choice"}` → grade, explanation and every alternative compared |
 | `DELETE` | `/api/sessions/{id}` | End a match |
 | `POST` | `/api/profiles` | `{"name"?}` → a new progress profile and its secret `key` (returned once) |
+| `GET` | `/api/profile/decisions` | What the decision log holds, and action tendencies (training data only) |
+| `GET` | `/api/profile/decisions/export` | All decision data as a zip file |
 | `GET` / `PATCH` / `DELETE` | `/api/profile` | The profile for `Authorization: Bearer <key>`, with record counts; rename; delete it and all its records |
 | `GET` | `/api/profile/records` | `?limit` → the most recent records of each kind, oldest first |
 | `POST` | `/api/profile/records` | `{"answers": [...], "decisions": [...]}` (≤ 2,000 each) → added, accepted and per-record rejection reasons; repeats are no-ops |

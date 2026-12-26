@@ -23,6 +23,11 @@ row, with the full record and a small summary for listing and filtering. They ar
 validated (and replayed) before they reach the store, see :mod:`pokerlab.history`.
 Opening a schema-1 database adds the table and keeps every existing record.
 
+**The decision log** (schema 3) has one row per decision, written while the hand is played
+(:mod:`pokerlab.decisions`). Opening an older database fills it from the saved hands, in the
+same transaction that raises the schema version. When a profile's log is full, new rows are
+left out and the log is reported as full; nothing old is deleted.
+
 Only the standard library is used.
 """
 
@@ -36,16 +41,17 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_RECORDS_PER_PROFILE = 200_000  # per table; far beyond any realistic history
 MAX_HANDS_PER_PROFILE = 50_000  # hand records are larger (a few KB to 20 KB each)
+MAX_DECISION_LOG = 200_000  # about 1 KB each; roughly 60,000 hands
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -82,6 +88,16 @@ CREATE TABLE IF NOT EXISTS hands (
     PRIMARY KEY (profile_id, id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS hands_by_time ON hands(profile_id, t);
+CREATE TABLE IF NOT EXISTS decision_log (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    hand_id TEXT NOT NULL,
+    t REAL NOT NULL,
+    split TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS decision_log_by_time ON decision_log(profile_id, t);
 """
 
 TABLES = ("answers", "decisions")
@@ -188,16 +204,35 @@ class ProgressStore:
                     f"database schema {row[0]} is newer than this server ({SCHEMA_VERSION})"
                 )
             elif int(row[0]) < SCHEMA_VERSION:
-                # 1 -> 2 only adds the hands table (created above); records are untouched.
-                log.info("Progress database migrated from schema %s to %s", row[0], SCHEMA_VERSION)
+                # 1 -> 2 adds the hands table, 2 -> 3 the decision log (both created
+                # above); existing records are untouched.
+                db.execute("BEGIN IMMEDIATE")
+                self._fill_decision_log(db)
                 db.execute(
                     "UPDATE meta SET value = ? WHERE key = 'schema_version'",
                     (str(SCHEMA_VERSION),),
                 )
+                db.execute("COMMIT")
+                log.info("Progress database migrated from schema %s to %s", row[0], SCHEMA_VERSION)
         except BaseException:
             db.close()
             raise
         return db
+
+    @staticmethod
+    def _fill_decision_log(db: sqlite3.Connection) -> None:
+        """Rows for hands saved before the log existed. A hand that cannot be read is
+        skipped: it must not make the whole database unavailable."""
+        from .decisions import rows_of  # here, not above: it imports the coach
+
+        for (pid,) in db.execute("SELECT id FROM profiles").fetchall():
+            for (raw,) in db.execute("SELECT data FROM hands WHERE profile_id = ?", (pid,)):
+                try:
+                    record = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(record, dict):
+                    ProgressStore._insert_decisions(db, pid, rows_of(record))
 
     @property
     def available(self) -> bool:
@@ -261,7 +296,7 @@ class ProgressStore:
             db = self._conn()
             db.execute("BEGIN IMMEDIATE")
             try:
-                for table in (*TABLES, "hands"):
+                for table in (*TABLES, "hands", "decision_log"):
                     db.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile.id,))  # noqa: S608
                 db.execute("DELETE FROM profiles WHERE id = ?", (profile.id,))
                 db.execute("COMMIT")
@@ -388,6 +423,152 @@ class ProgressStore:
                     db.execute("ROLLBACK")
                 raise
         return added
+
+    # ------------------------------------------------------------------ decision log
+
+    @staticmethod
+    def _insert_decisions(
+        db: sqlite3.Connection, pid: int, rows: Sequence[dict[str, Any]], room: int | None = None
+    ) -> int:
+        before = db.total_changes
+        for r in rows:
+            if room is not None and db.total_changes - before >= room:
+                break
+            db.execute(
+                "INSERT OR IGNORE INTO decision_log(profile_id, id, hand_id, t, split, data)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    pid,
+                    r["id"],
+                    r["hand_id"],
+                    r["t"],
+                    r["split"],
+                    json.dumps(r, separators=(",", ":"), sort_keys=True),
+                ),
+            )
+        return db.total_changes - before
+
+    def log_decisions(self, profile: Profile, rows: Sequence[dict[str, Any]]) -> int:
+        """Add decision rows; ids already present are skipped, and rows beyond the limit
+        are left out. Returns how many were new."""
+        if not rows:
+            return 0
+        with self._lock:
+            db = self._conn()
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                # The public id too: SQLite may give a deleted profile's id to a new one.
+                alive = db.execute(
+                    "SELECT 1 FROM profiles WHERE id = ? AND public_id = ?",
+                    (profile.id, profile.public_id),
+                ).fetchone()
+                added = 0
+                if alive:
+                    have = db.execute(
+                        "SELECT COUNT(*) FROM decision_log WHERE profile_id = ?", (profile.id,)
+                    ).fetchone()[0]
+                    room = max(0, MAX_DECISION_LOG - have)
+                    added = self._insert_decisions(db, profile.id, rows, room)
+                db.execute("COMMIT")
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+        return added
+
+    def decision_stats(self, profile: Profile) -> dict[str, Any]:
+        with self._lock:
+            db = self._conn()
+            total, size, first, last = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0), MIN(t), MAX(t)"
+                " FROM decision_log WHERE profile_id = ?",
+                (profile.id,),
+            ).fetchone()
+            splits = dict(
+                db.execute(
+                    "SELECT split, COUNT(*) FROM decision_log WHERE profile_id = ? GROUP BY split",
+                    (profile.id,),
+                ).fetchall()
+            )
+            hands, finished = db.execute(
+                "SELECT COUNT(*), COUNT(h.id) FROM"
+                " (SELECT DISTINCT hand_id FROM decision_log WHERE profile_id = ?) d"
+                " LEFT JOIN hands h ON h.profile_id = ? AND h.id = d.hand_id",
+                (profile.id, profile.id),
+            ).fetchone()
+        return {
+            "decisions": total,
+            "hands": hands,
+            "unfinished_hands": hands - finished,  # left early, or not saved yet
+            "training": splits.get("training", 0),
+            "evaluation": splits.get("evaluation", 0),
+            "bytes": size,
+            "limit": MAX_DECISION_LOG,
+            "full": total >= MAX_DECISION_LOG,
+            "first": first,
+            "last": last,
+        }
+
+    def recent_decisions(self, profile: Profile, split: str, limit: int) -> list[dict[str, Any]]:
+        """The most recent decisions of one split, newest first."""
+        with self._lock:
+            rows = (
+                self._conn()
+                .execute(
+                    "SELECT data FROM decision_log WHERE profile_id = ? AND split = ?"
+                    " ORDER BY t DESC, id DESC LIMIT ?",
+                    (profile.id, split, limit),
+                )
+                .fetchall()
+            )
+        return [json.loads(r[0]) for r in rows]
+
+    def _pages(self, sql: str, args: tuple, size: int = 500) -> Iterator[tuple]:
+        """Rows in id order, a page at a time, so an export never blocks play for long.
+        ``sql`` selects the id first and takes the last id seen and a limit at the end."""
+        last = ""
+        while True:
+            with self._lock:
+                rows = self._conn().execute(sql, (*args, last, size)).fetchall()
+            yield from rows
+            if len(rows) < size:
+                return
+            last = rows[-1][0]
+
+    def iter_decisions(self, profile: Profile, split: str) -> Iterator[dict[str, Any]]:
+        """Every decision of one split, hand by hand."""
+        sql = (
+            "SELECT id, data FROM decision_log WHERE profile_id = ? AND split = ?"
+            " AND id > ? ORDER BY id LIMIT ?"
+        )
+        for _, raw in self._pages(sql, (profile.id, split)):
+            yield json.loads(raw)
+
+    def iter_outcomes(self, profile: Profile, split: str) -> Iterator[dict[str, Any]]:
+        """The result of every finished hand whose decisions are in ``split``."""
+        sql = (
+            "SELECT h.id, h.t, h.summary FROM hands h WHERE h.profile_id = ? AND EXISTS"
+            " (SELECT 1 FROM decision_log d WHERE d.profile_id = h.profile_id"
+            " AND d.id >= h.id || '-' AND d.id < h.id || '.' AND d.split = ?)"
+            " AND h.id > ? ORDER BY h.id LIMIT ?"
+        )
+        for hid, t, raw in self._pages(sql, (profile.id, split)):
+            s = json.loads(raw)
+            yield {
+                "hand_id": hid,
+                "session": s.get("session"),
+                "t": t,
+                "net_bb": s.get("net_bb"),
+                "all_in_adjusted_net_bb": s.get("ev_net_bb"),
+                "showdown": s.get("showdown"),
+            }
+
+    def profiles(self) -> list[Profile]:
+        with self._lock:
+            rows = self._conn().execute(
+                "SELECT id, public_id, name, created_at, updated_at FROM profiles ORDER BY id"
+            )
+            return [Profile(*r) for r in rows]
 
     def hand_summaries(self, profile: Profile, limit: int) -> list[dict[str, Any]]:
         """Summaries of the most recent ``limit`` hands, newest first. A row that cannot

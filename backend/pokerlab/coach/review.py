@@ -79,10 +79,11 @@ class HandCoach:
     def start_hand(self, number: int, stacks: Sequence[int], button: int) -> None:
         self._hand = _Hand(number, (int(stacks[0]), int(stacks[1])), button)
 
-    def record(self, obs: Observation, legal: LegalActions, action: Action) -> None:
-        """Remember a decision. ``obs`` must be the deciding seat's own observation."""
+    def record(self, obs: Observation, legal: LegalActions, action: Action) -> Spot | None:
+        """Remember a decision. ``obs`` must be the deciding seat's own observation.
+        Returns the decision point as data (``None`` if it was not recorded)."""
         if self._hand is None or obs.seat != self.hero:
-            return
+            return None
         adjust = compute_adjustments(self.villain_model, 1.0)
         reads = villain_reads(self.villain_model, self.names.get(self.villain, "The opponent"))
         spot = Spot(
@@ -105,6 +106,7 @@ class HandCoach:
         self._hand.decisions.append(
             _Decision(obs, legal, action, None if adjust.neutral else adjust, reads, spot)
         )
+        return spot
 
     def discard_last(self) -> None:
         """Forget the last recorded decision (the action turned out to be illegal)."""
