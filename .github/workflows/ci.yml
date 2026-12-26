@@ -107,12 +107,12 @@ jobs:
           up() { for i in $(seq 1 240); do curl -fs http://127.0.0.1:8917/api/health && echo && return; sleep 0.25; done; cat ~/Library/Logs/PokerLab/*; return 1; }
           down() { for i in $(seq 1 60); do curl -s http://127.0.0.1:8917/ >/dev/null || return 0; sleep 0.25; done; return 1; }
           app() { pgrep -f '^/Applications/PokerLab.app/Contents/MacOS/'; }
-          open /Applications/PokerLab.app; up
+          open -a PokerLab; up
           before=$(app)
           APP_PYTHON="$(command -v python3)" make app; up          # reopens by itself
           test "$(app)" != "$before"
           ls ~/Library/Application\ Support/PokerLab/backups/*.gz
           kill "$(app)"; down
           for i in $(seq 1 20); do app || break; sleep 0.25; done; ! app
-          open /Applications/PokerLab.app; up
+          open -a PokerLab; up
           kill -9 "$(app)"; down                                   # no server left behind

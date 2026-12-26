@@ -115,5 +115,7 @@ if ! mv "$new" "$APP"; then
   if [ -e "$work/old.app" ]; then mv "$work/old.app" "$APP"; fi
   die "could not install to $DEST; the previous version was put back"
 fi
+# Tell macOS at once, so Spotlight, Launchpad and the Dock know the app and its icon.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" || true
 echo "Installed $APP ($version, $build, $(du -sh "$APP" | cut -f1 | tr -d ' '))."
 if [ -n "$was" ]; then open "$APP"; fi
