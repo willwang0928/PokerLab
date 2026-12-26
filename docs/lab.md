@@ -255,7 +255,16 @@ correction from the runs the server completes.
   workers keep dying (the run fails after three pool replacements), use fewer workers
   (`POKERLAB_LAB_WORKERS`) or a newer Python 3.14 release.
 * **Memory, not persistence.** Experiments and the cache live in the server's memory and
-  are lost on restart; any result can be recreated exactly from its configuration.
+  are lost on restart; any result can be recreated exactly from its configuration. The
+  server must therefore run as a single process.
+* **Ownership.** An experiment belongs to the browser that started it (its anonymous
+  client key): only that browser can list, open, stop or export it. Each browser may
+  have one experiment queued or running and keeps its last 10 finished ones, but at most
+  200 finished experiments are kept over all users, so on a busy server old results can
+  be dropped sooner. The cache of finished matchups is shared: a matchup's result
+  depends only on its configuration and the PokerLab version, so a cached result is
+  exactly what a new run would give, carries nothing about who ran it, and is copied so
+  that no experiment can change another's result.
 * **Not optimal play.** Results compare PokerLab's strategies with each other, not with a
   game-theory-optimal benchmark, and depend on the PokerLab version.
 * **Running intervals are descriptive.** Only the final interval of a run that was not

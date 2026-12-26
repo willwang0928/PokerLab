@@ -5,10 +5,12 @@ from fastapi.testclient import TestClient
 
 from pokerlab.api.app import create_app
 
+from .helpers import CLIENT
+
 
 @pytest.fixture
 def client():
-    return TestClient(create_app(allow_seed=True))
+    return TestClient(create_app(allow_seed=True), headers=CLIENT)
 
 
 def new_session(client, **kw):

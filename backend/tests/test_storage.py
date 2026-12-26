@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from pokerlab import storage as S
 from pokerlab.api.app import create_app
 
+from .helpers import CLIENT
+
 T = 1_762_600_000_000.0  # a timestamp in milliseconds
 
 
@@ -30,7 +32,7 @@ def db_path(tmp_path):
 
 
 def client_for(path: str) -> TestClient:
-    return TestClient(create_app(progress=S.ProgressStore(path)))
+    return TestClient(create_app(progress=S.ProgressStore(path)), headers=CLIENT)
 
 
 def new_profile(c: TestClient, name="Ana"):

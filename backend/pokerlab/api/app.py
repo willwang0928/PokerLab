@@ -10,7 +10,7 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import TypeAdapter, ValidationError
@@ -37,6 +37,7 @@ from ..storage import (
     StorageUnavailable,
     default_path,
 )
+from .owner import require_owner
 from .schemas import (
     ActionRequest,
     AnswerRecord,
@@ -55,7 +56,7 @@ from .schemas import (
     TrainingConcept,
     TrainingDifficulty,
 )
-from .store import SessionStore
+from .store import SessionStore, StoreFull
 
 log = logging.getLogger(__name__)
 
@@ -121,8 +122,9 @@ def create_app(
         allow_headers=["*"],
     )
 
-    def _get(session_id: str) -> HeadsUpSession:
-        session = sessions.get(session_id)
+    def _get(session_id: str, owner: str) -> HeadsUpSession:
+        # Someone else's game is reported exactly like a missing one.
+        session = sessions.get(session_id, owner)
         if session is None:
             raise HTTPException(status_code=404, detail="Session not found")
         return session
@@ -339,7 +341,9 @@ def create_app(
         return {"record": record, "frames": frames}
 
     @app.post("/api/sessions", status_code=201, response_model=PlayResponse)
-    def create_session(req: CreateSessionRequest) -> PlayResponse:
+    def create_session(
+        req: CreateSessionRequest, owner: str = Depends(require_owner)
+    ) -> PlayResponse:
         if req.seed is not None and not allow_seed:
             raise HTTPException(status_code=400, detail="Seeded games are disabled on this server")
         config = SessionConfig(
@@ -351,25 +355,28 @@ def create_app(
             adaptive=req.adaptive,
         )
         session = HeadsUpSession(config=config, seed=req.seed)
-        sessions.add(session)
+        try:
+            sessions.add(session, owner)
+        except StoreFull as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         return PlayResponse(state=session.view(), steps=[])
 
     @app.get("/api/sessions/{session_id}")
-    def get_session(session_id: str) -> dict:
-        session = _get(session_id)
+    def get_session(session_id: str, owner: str = Depends(require_owner)) -> dict:
+        session = _get(session_id, owner)
         # Under the session lock, so a read never sees a move half-applied.
         with session.lock:
             return session.view()
 
     @app.delete("/api/sessions/{session_id}", status_code=204)
-    def delete_session(session_id: str) -> Response:
-        if not sessions.remove(session_id):
+    def delete_session(session_id: str, owner: str = Depends(require_owner)) -> Response:
+        if not sessions.remove(session_id, owner):
             raise HTTPException(status_code=404, detail="Session not found")
         return Response(status_code=204)
 
     @app.post("/api/sessions/{session_id}/hands", response_model=PlayResponse)
-    def start_hand(session_id: str) -> PlayResponse:
-        session = _get(session_id)
+    def start_hand(session_id: str, owner: str = Depends(require_owner)) -> PlayResponse:
+        session = _get(session_id, owner)
         with session.lock:
             try:
                 steps = session.start_hand()
@@ -378,8 +385,10 @@ def create_app(
             return PlayResponse(state=session.view(), steps=[s.__dict__ for s in steps])
 
     @app.post("/api/sessions/{session_id}/actions", response_model=PlayResponse)
-    def act(session_id: str, req: ActionRequest) -> PlayResponse:
-        session = _get(session_id)
+    def act(
+        session_id: str, req: ActionRequest, owner: str = Depends(require_owner)
+    ) -> PlayResponse:
+        session = _get(session_id, owner)
         with session.lock:
             try:
                 steps = session.act(Action(req.action, req.amount))
@@ -390,9 +399,9 @@ def create_app(
             return PlayResponse(state=session.view(), steps=[s.__dict__ for s in steps])
 
     @app.get("/api/sessions/{session_id}/hands/{hand_number}/review")
-    def review_hand(session_id: str, hand_number: int) -> dict:
+    def review_hand(session_id: str, hand_number: int, owner: str = Depends(require_owner)) -> dict:
         """Coaching review of the latest finished hand (only once it is over)."""
-        session = _get(session_id)
+        session = _get(session_id, owner)
         with session.lock:
             hand = session.coach.pending(hand_number)
         if hand is None:
@@ -401,11 +410,11 @@ def create_app(
         return session.coach.review_hand(hand)
 
     @app.get("/api/sessions/{session_id}/hands/{hand_number}/record")
-    def hand_record(session_id: str, hand_number: int) -> dict:
+    def hand_record(session_id: str, hand_number: int, owner: str = Depends(require_owner)) -> dict:
         """The hand-history record of a recently finished hand, for saving to a profile.
 
         Only public information: the opponent's cards appear only if they were shown."""
-        session = _get(session_id)
+        session = _get(session_id, owner)
         record = session.hand_record(hand_number)  # slow the first time: outside the lock
         if record is None:
             raise HTTPException(status_code=404, detail="No recently finished hand")
@@ -481,38 +490,39 @@ def create_app(
         }
 
     @app.post("/api/lab/experiments", status_code=202)
-    def lab_submit(req: LabRequest) -> dict:
+    def lab_submit(req: LabRequest, owner: str = Depends(require_owner)) -> dict:
         """Start an experiment in the background; poll it with GET."""
         cfg = _lab_config(req)
         try:
-            return lab_jobs.submit(cfg)
+            return lab_jobs.submit(cfg, owner)
         except Busy as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
 
     @app.get("/api/lab/experiments")
-    def lab_list() -> dict:
-        """Recent experiments, newest first (kept in memory until the server restarts)."""
-        return {"experiments": lab_jobs.list()}
+    def lab_list(owner: str = Depends(require_owner)) -> dict:
+        """This client's recent experiments, newest first (kept in memory until the server
+        restarts)."""
+        return {"experiments": lab_jobs.list(owner)}
 
     @app.get("/api/lab/experiments/{job_id}")
-    def lab_get(job_id: str) -> dict:
-        job = lab_jobs.get(job_id)
+    def lab_get(job_id: str, owner: str = Depends(require_owner)) -> dict:
+        job = lab_jobs.get(job_id, owner)
         if job is None:
             raise HTTPException(status_code=404, detail="Experiment not found")
         return job
 
     @app.delete("/api/lab/experiments/{job_id}")
-    def lab_cancel(job_id: str) -> dict:
+    def lab_cancel(job_id: str, owner: str = Depends(require_owner)) -> dict:
         """Stop an experiment. Sessions already finished are kept and reported."""
-        job = lab_jobs.cancel(job_id)
+        job = lab_jobs.cancel(job_id, owner)
         if job is None:
             raise HTTPException(status_code=404, detail="Experiment not found")
         return job
 
     @app.get("/api/lab/experiments/{job_id}/deals.csv")
-    def lab_deals(job_id: str) -> StreamingResponse:
+    def lab_deals(job_id: str, owner: str = Depends(require_owner)) -> StreamingResponse:
         """Every deal's result for strategy A, in bb, for analysis elsewhere."""
-        rows = lab_jobs.deals(job_id)
+        rows = lab_jobs.deals(job_id, owner)
         if rows is None:
             raise HTTPException(status_code=404, detail="No finished experiment with this id")
 

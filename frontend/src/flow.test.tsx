@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { resetClientKeyForTests } from "./lib/client";
 import { gameState } from "./test/fixtures";
 import handFixture from "./test/hands.fixture.json";
 import { leakReport } from "./test/leaks";
@@ -107,6 +108,81 @@ describe("automatic dealing", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.keyboard(" ");
     expect(calls(fetchMock, "/hands")).toBe(1);
+  });
+});
+
+describe("games on a shared server", () => {
+  /** A fake server that, like the real one, only answers the client that made a game. */
+  function ownedServer(opts: { failDelete?: boolean } = {}) {
+    const owners = new Map<string, string>();
+    let next = 0;
+    const deleted: string[] = [];
+    const fn = mockFetch((url, init) => {
+      const key = (init?.headers as Record<string, string> | undefined)?.["X-PokerLab-Client"];
+      if (!key) return new Response(JSON.stringify({ detail: "A valid client key is required" }), { status: 400 });
+      if (url.endsWith("/api/sessions") && init?.method === "POST") {
+        const id = `game${next++}`;
+        owners.set(id, key);
+        return { state: waiting({ ...gameState(), session_id: id, hand_number: 0 }), steps: [] };
+      }
+      const id = url.match(/\/api\/sessions\/([^/]+)/)?.[1];
+      if (!id || owners.get(id) !== key) return new Response(JSON.stringify({ detail: "Session not found" }), { status: 404 });
+      if (init?.method === "DELETE") {
+        deleted.push(id);
+        if (opts.failDelete) return new Error("network down");
+        owners.delete(id);
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/hands") || url.endsWith("/actions")) return { state: { ...gameState(), session_id: id }, steps: [] };
+      return { ...gameState(), session_id: id };
+    });
+    return { fn, deleted };
+  }
+
+  async function startAnother() {
+    await userEvent.click(screen.getByRole("button", { name: "New game" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Start new game" }));
+  }
+
+  it("frees the previous game on the server when a new one starts", async () => {
+    const { fn, deleted } = ownedServer();
+    await startGame();
+    await screen.findByRole("button", { name: /Call 5/ });
+    await startAnother();
+    await waitFor(() => expect(deleted).toEqual(["game0"]));
+    await screen.findByRole("button", { name: /Call 5/ });
+    expect(fn.mock.calls.some(([u]) => String(u).endsWith("/api/sessions/game1/hands"))).toBe(true);
+  });
+
+  it("still starts the new game when freeing the old one fails", async () => {
+    const { deleted } = ownedServer({ failDelete: true });
+    await startGame();
+    await screen.findByRole("button", { name: /Call 5/ });
+    await startAnother();
+    await waitFor(() => expect(deleted).toEqual(["game0"]));
+    expect(await screen.findByRole("button", { name: /Call 5/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the live game when site data is cleared in another tab", async () => {
+    ownedServer();
+    await startGame();
+    await screen.findByRole("button", { name: /Call 5/ });
+    localStorage.removeItem("pokerlab.client.v1"); // e.g. cleared elsewhere
+    await userEvent.click(screen.getByRole("button", { name: /Call 5/ }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.queryByText(/no longer on the server/)).not.toBeInTheDocument();
+  });
+
+  it("treats a game made under a lost key as expired, like a restart", async () => {
+    ownedServer();
+    await startGame();
+    await screen.findByRole("button", { name: /Call 5/ });
+    // The page is reloaded after the key was lost: this tab now holds a new key.
+    localStorage.removeItem("pokerlab.client.v1");
+    resetClientKeyForTests();
+    await userEvent.click(screen.getByRole("button", { name: /Call 5/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no longer on the server/);
   });
 });
 

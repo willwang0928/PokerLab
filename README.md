@@ -394,6 +394,8 @@ frontend/src/
 
 ### API
 
+Games (`/api/sessions/...`) and Lab experiments (`/api/lab/experiments...`) belong to the browser that created them. Each request must carry that browser's anonymous client key in the `X-PokerLab-Client` header (32–128 URL-safe characters; the frontend creates a random 256-bit key once and keeps it in local storage). Another client asking for the same game or experiment gets `404`, exactly as if it did not exist; a missing or malformed key gets `400`. Health, the Lab's strategy list and estimates, training, equity and profiles do not need it.
+
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check, including whether progress storage is available |
@@ -418,7 +420,7 @@ frontend/src/
 | `GET` | `/api/lab/strategies` | Simulation Lab: the strategies, limits, defaults and worker count |
 | `POST` | `/api/lab/estimate` | `{"strategies", "hands"?, "mode"?, "seed"?, "stack_bb"?, "session_hands"?}` → validated configuration and time estimate |
 | `POST` | `/api/lab/experiments` | Same body → `202` and the queued experiment (`429` when too many are waiting) |
-| `GET` | `/api/lab/experiments` | Recent experiments (in memory until the server restarts) |
+| `GET` | `/api/lab/experiments` | This client's recent experiments (in memory until the server restarts; one queued or running per client, `429` for a second) |
 | `GET` / `DELETE` | `/api/lab/experiments/{id}` | Progress, live data and, when finished, the full report; stop it (finished sessions are kept) |
 | `GET` | `/api/lab/experiments/{id}/deals.csv` | Every deal's result for strategy A at each table, in bb |
 | `GET` | `/api/sessions/{id}/hands/{n}/record` | The hand-history record of a recently finished hand (public information only) |
@@ -439,6 +441,7 @@ Illegal actions return `400` with an explanation. Out-of-turn or out-of-state re
 ## Security and privacy
 
 - Progress contains poker statistics and an optional profile name, nothing else. It is stored on your own PokerLab server and in your browser; nothing is sent to third parties.
+- **Games and experiments are private to the browser that started them.** Ownership comes from an anonymous client key (a random 256-bit value in the browser's local storage, sent only in the `X-PokerLab-Client` header, never in a URL, never logged; the server keeps only its SHA-256 hash). Anyone else's request for that game or experiment, including reviews, hand records, cancelling, deleting and CSV exports, gets `404`. Each browser may hold 5 games (a sixth replaces its own least recently used one) and one queued or running experiment; a full server refuses new games (`503`) rather than ending someone's live game. Anyone can make up a new key, so this is isolation between users, not protection against abuse.
 - A profile key is a bearer secret: anyone with it, and access to the same server, can read and change that profile. It is kept in the browser's local storage, shown only on request, sent only in the `Authorization` header (never in URLs, so it does not appear in server logs), and stored on the server only as a SHA-256 hash.
 - The API checks every record, caps request sizes and the number of records per profile, and allows browser requests only from the configured origins (`POKERLAB_CORS_ORIGINS`).
 - There are no user accounts or passwords. PokerLab is meant to run on your own machine or a trusted network; exposing it to the internet would need HTTPS and rate limiting in front of it.

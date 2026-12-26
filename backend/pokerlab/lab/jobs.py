@@ -7,12 +7,25 @@ sessions finish in. Finished matchups are cached by everything that determines t
 (:meth:`LabConfig.matchup_key`), so re-running an experiment, or a round robin that
 contains an earlier pairing, reuses the result.
 
+**Ownership.** Every job belongs to the owner that submitted it (an anonymous client,
+see :mod:`pokerlab.api.owner`). Looking up, listing, cancelling or exporting a job needs
+its owner; to anyone else it does not exist. Each owner may have one job queued or
+running, and keeps its last :data:`HISTORY` finished jobs. The cache of finished
+matchups is shared: a matchup's result is a deterministic function of its key, so
+reusing one owner's computation for another gives exactly the result the second would
+have computed, and reveals nothing about who ran it. Cached reports are copied in and
+out, so no job can alter another job's result.
+
 Jobs and the cache live in memory and are lost when the server restarts; any result can
-be recreated exactly from its configuration.
+be recreated exactly from its configuration. The server must therefore run as a single
+process. :data:`MAX_JOBS` bounds the memory held by finished jobs across all owners: when
+many owners are active, the oldest finished results can be dropped even though their
+owner has fewer than :data:`HISTORY`.
 """
 
 from __future__ import annotations
 
+import copy
 import logging
 import multiprocessing
 import os
@@ -33,8 +46,9 @@ from .strategies import get
 
 log = logging.getLogger(__name__)
 
-MAX_QUEUED = 8
-HISTORY = 20  # finished jobs kept
+MAX_QUEUED = 8  # jobs queued or running, over all owners
+HISTORY = 10  # finished jobs kept per owner
+MAX_JOBS = 200  # finished jobs kept over all owners (oldest dropped first)
 CACHE_MATCHUPS = 48
 LIVE_POINTS = 300  # trajectory points in a running job's live view
 
@@ -50,6 +64,10 @@ def default_workers() -> int:
 
 class Busy(Exception):
     """Too many experiments are queued."""
+
+
+class OwnerBusy(Busy):
+    """This owner already has an experiment queued or running."""
 
 
 # --------------------------------------------------------------------------- execution
@@ -227,6 +245,7 @@ class _Matchup:
 @dataclass
 class Job:
     id: str
+    owner: str
     config: LabConfig
     created: float
     workers: int
@@ -262,20 +281,31 @@ class LabJobs:
 
     # ------------------------------------------------------------------ public
 
-    def submit(self, cfg: LabConfig) -> dict:
+    def submit(self, cfg: LabConfig, owner: str) -> dict:
+        # The quota checks and the insert happen under one lock, so simultaneous
+        # submissions cannot both pass a check.
         with self._lock:
-            waiting = sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
-            if waiting >= MAX_QUEUED:
+            active = [j for j in self._jobs.values() if j.status in ("queued", "running")]
+            if any(j.owner == owner for j in active):
+                raise OwnerBusy(
+                    "You already have an experiment running; wait for it or stop it first"
+                )
+            if len(active) >= MAX_QUEUED:
                 raise Busy("Too many experiments are waiting; try again when one finishes")
             job = Job(
-                id=uuid.uuid4().hex[:12], config=cfg, created=time.time(), workers=self.workers
+                id=uuid.uuid4().hex,
+                owner=owner,
+                config=cfg,
+                created=time.time(),
+                workers=self.workers,
             )
             for a, b in cfg.matchups:
                 m = _Matchup(a, b, planned=len(cfg.blocks(a, b)))
                 hit = self._cache.get(cfg.matchup_key(a, b))
                 if hit is not None:
                     self._cache.move_to_end(cfg.matchup_key(a, b))
-                    m.report, blocks = hit
+                    report, blocks = hit
+                    m.report = copy.deepcopy(report)
                     m.blocks = {blk.session: blk for blk in blocks}
                     m.cached = True
                     job.hands_done += cfg.hands
@@ -294,18 +324,23 @@ class LabJobs:
         """Expected wall-clock seconds for an experiment on this machine."""
         return cfg.estimate_seconds(self.workers) * self._speed
 
-    def get(self, job_id: str) -> dict | None:
+    def _owned(self, job_id: str, owner: str) -> Job | None:
+        """The job if it exists and belongs to ``owner`` (call with the lock held)."""
+        job = self._jobs.get(job_id)
+        return job if job is not None and job.owner == owner else None
+
+    def get(self, job_id: str, owner: str) -> dict | None:
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._owned(job_id, owner)
             return None if job is None else self._view(job)
 
-    def list(self) -> list[dict]:
+    def list(self, owner: str) -> list[dict]:
         with self._lock:
-            return [self._summary(j) for j in reversed(self._jobs.values())]
+            return [self._summary(j) for j in reversed(self._jobs.values()) if j.owner == owner]
 
-    def cancel(self, job_id: str) -> dict | None:
+    def cancel(self, job_id: str, owner: str) -> dict | None:
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._owned(job_id, owner)
             if job is None:
                 return None
             if job.status == "queued":
@@ -315,10 +350,10 @@ class LabJobs:
                 job.cancel.set()  # the dispatcher finishes it
             return self._view(job)
 
-    def deals(self, job_id: str) -> Iterator[list[Any]] | None:
+    def deals(self, job_id: str, owner: str) -> Iterator[list[Any]] | None:
         """Per-deal rows of a finished job, for CSV export."""
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._owned(job_id, owner)
             if job is None or job.status in ("queued", "running"):
                 return None
             matchups = [
@@ -335,14 +370,20 @@ class LabJobs:
 
         return rows()
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout: float = 10.0) -> None:
+        """Stop every job and wait (at most ``timeout`` seconds) for the dispatcher to
+        finish, so no session is still being simulated after this returns. In-process
+        sessions (``workers=0``) cannot be interrupted: one may run to its end."""
         with self._lock:
             self._closed = True
             for job in self._jobs.values():
                 job.cancel.set()
             self._wake.notify_all()
+            thread = self._thread
         if self._pool is not None:
             self._pool.stop()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
 
     # ------------------------------------------------------------------ dispatcher
 
@@ -391,7 +432,10 @@ class LabJobs:
                 job.cpu_seconds += res.elapsed
                 if len(m.blocks) == m.planned:
                     m.report = R.matchup_report(cfg, m.a, m.b, list(m.blocks.values()))
-                    self._cache[cfg.matchup_key(m.a, m.b)] = (m.report, list(m.blocks.values()))
+                    self._cache[cfg.matchup_key(m.a, m.b)] = (
+                        copy.deepcopy(m.report),
+                        list(m.blocks.values()),  # never modified once finished
+                    )
                     while len(self._cache) > CACHE_MATCHUPS:
                         self._cache.popitem(last=False)
         with self._lock:
@@ -412,6 +456,7 @@ class LabJobs:
         job.error = error
         job.finished = time.time()
         self._learn_speed(job)
+        self._trim()
 
     def _learn_speed(self, job: Job) -> None:
         """Move the speed factor toward what this run took versus the model (runs predicted
@@ -426,9 +471,16 @@ class LabJobs:
         self._speed = min(8.0, max(0.25, 0.6 * self._speed + 0.4 * ratio))
 
     def _trim(self) -> None:
+        """Keep each owner's last HISTORY finished jobs, and MAX_JOBS over all owners."""
         finished = [j for j in self._jobs.values() if j.status not in ("queued", "running")]
-        for job in finished[: max(0, len(finished) - HISTORY)]:
-            del self._jobs[job.id]
+        per_owner: dict[str, list[Job]] = {}
+        for job in finished:
+            per_owner.setdefault(job.owner, []).append(job)
+        drop = {j.id for jobs in per_owner.values() for j in jobs[: max(0, len(jobs) - HISTORY)]}
+        kept = [j for j in finished if j.id not in drop]
+        drop |= {j.id for j in kept[: max(0, len(kept) - MAX_JOBS)]}
+        for job_id in drop:
+            del self._jobs[job_id]
 
     def _progress(self, job: Job) -> dict:
         now = job.finished or time.time()

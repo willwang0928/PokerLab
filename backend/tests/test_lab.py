@@ -25,6 +25,8 @@ from pokerlab.lab.config import LabConfig
 from pokerlab.lab.jobs import Busy, LabJobs, run
 from pokerlab.lab.strategies import STRATEGIES, hand_cost_ms
 
+from .helpers import CLIENT
+
 
 def cfg(*strategies: str, **kw) -> LabConfig:
     return LabConfig.build(strategies=list(strategies), **{"hands": 400, "seed": 3, **kw})
@@ -34,10 +36,13 @@ def blocks(c: LabConfig, a: str, b: str) -> list[SIM.BlockResult]:
     return [SIM.run_block(t) for t in c.blocks(a, b)]
 
 
-def wait(lab: LabJobs, job_id: str, timeout: float = 60) -> dict:
+ME = "owner-me"
+
+
+def wait(lab: LabJobs, job_id: str, timeout: float = 60, owner: str = ME) -> dict:
     end = time.time() + timeout
     while time.time() < end:
-        v = lab.get(job_id)
+        v = lab.get(job_id, owner)
         if v["status"] not in ("queued", "running"):
             return v
         time.sleep(0.02)
@@ -206,12 +211,12 @@ def test_estimates_learn_from_finished_runs():
     lab = LabJobs(workers=0)
     c = cfg("basic", "random", hands=10_000)
     assert lab.estimate(c) == pytest.approx(c.estimate_seconds(0))
-    job = J.Job(id="x", config=c, created=0, workers=0, status="done", started=100.0,
+    job = J.Job(id="x", owner=ME, config=c, created=0, workers=0, status="done", started=100.0,
                 finished=100.0 + 3 * 60, hands_run=c.total_hands)  # fmt: skip
     with monkeypatched_estimate(c, 60.0):
         lab._learn_speed(job)  # took 3x the modelled 60 s
         assert lab._speed == pytest.approx(0.6 + 0.4 * 3)
-        short = J.Job(id="y", config=c, created=0, workers=0, status="done", started=0.0,
+        short = J.Job(id="y", owner=ME, config=c, created=0, workers=0, status="done", started=0.0,
                       finished=100.0, hands_run=1)  # fmt: skip
         lab._learn_speed(short)  # predicted under 5 s: ignored
         assert lab._speed == pytest.approx(1.8)
@@ -456,17 +461,17 @@ def test_run_matches_the_job_manager_and_the_cache():
     direct = run(c)
     lab = LabJobs(workers=0)
     try:
-        v = wait(lab, lab.submit(c)["id"])
+        v = wait(lab, lab.submit(c, ME)["id"])
         assert v["status"] == "done" and v["report"] == direct
         assert v["progress"]["hands_done"] == 1200
         # Same experiment again: every matchup from the cache, finished at once.
-        again = lab.submit(c)
+        again = lab.submit(c, ME)
         assert again["status"] == "done" and all(m["cached"] for m in again["matchups"])
         assert again["report"] == direct
         # A head-to-head inside the round robin is reused too.
-        h2h = lab.submit(cfg("aggressive", "folder", hands=400))
+        h2h = lab.submit(cfg("aggressive", "folder", hands=400), ME)
         assert h2h["status"] == "done" and h2h["report"]["matchups"][0] == direct["matchups"][0]
-        assert [j["id"] for j in lab.list()][0] == h2h["id"]
+        assert [j["id"] for j in lab.list(ME)][0] == h2h["id"]
     finally:
         lab.shutdown()
 
@@ -488,23 +493,23 @@ def test_cancel_keeps_finished_sessions(monkeypatch):
     monkeypatch.setattr(J, "run_block", slow)
     lab = LabJobs(workers=0)
     try:
-        job = lab.submit(cfg("basic", "random", hands=800, session_hands=100))
+        job = lab.submit(cfg("basic", "random", hands=800, session_hands=100), ME)
         end = time.time() + 10
-        while lab.get(job["id"])["progress"]["hands_done"] < 200 and time.time() < end:
+        while lab.get(job["id"], ME)["progress"]["hands_done"] < 200 and time.time() < end:
             time.sleep(0.01)
-        live = lab.get(job["id"])
+        live = lab.get(job["id"], ME)
         assert live["status"] == "running"
         assert live["matchups"][0]["live"]["trajectory"]["x"][-1] == 100
-        lab.cancel(job["id"])
+        lab.cancel(job["id"], ME)
         gate.set()
         v = wait(lab, job["id"])
         assert v["status"] == "cancelled"
         m = v["report"]["matchups"][0]
         assert not m["complete"] and 200 <= m["hands"] < 800
         # A partial result is never cached.
-        again = lab.submit(cfg("basic", "random", hands=800, session_hands=100))
+        again = lab.submit(cfg("basic", "random", hands=800, session_hands=100), ME)
         assert not again["matchups"][0]["cached"]
-        lab.cancel(again["id"])
+        lab.cancel(again["id"], ME)
     finally:
         gate.set()
         lab.shutdown()
@@ -517,12 +522,12 @@ def test_queue_limit_and_queued_cancel(monkeypatch):
     monkeypatch.setattr(J, "MAX_QUEUED", 2)
     lab = LabJobs(workers=0)
     try:
-        lab.submit(cfg("basic", "random"))
-        queued = lab.submit(cfg("basic", "folder"))
-        with pytest.raises(Busy):
-            lab.submit(cfg("basic", "passive"))
-        assert lab.cancel(queued["id"])["status"] == "cancelled"
-        assert lab.cancel("nope") is None and lab.get("nope") is None
+        lab.submit(cfg("basic", "random"), "a")
+        queued = lab.submit(cfg("basic", "folder"), "b")
+        with pytest.raises(Busy):  # the global queue is full (two owners, limit 2)
+            lab.submit(cfg("basic", "passive"), "c")
+        assert lab.cancel(queued["id"], "b")["status"] == "cancelled"
+        assert lab.cancel("nope", "b") is None and lab.get("nope", "b") is None
     finally:
         gate.set()
         lab.shutdown()
@@ -535,7 +540,7 @@ def test_a_failing_session_fails_the_job(monkeypatch):
     monkeypatch.setattr(J, "run_block", boom)
     lab = LabJobs(workers=0)
     try:
-        v = wait(lab, lab.submit(cfg("basic", "random"))["id"])
+        v = wait(lab, lab.submit(cfg("basic", "random"), ME)["id"])
         assert v["status"] == "failed" and "agent exploded" in v["error"]
     finally:
         lab.shutdown()
@@ -546,7 +551,7 @@ def test_a_failing_session_fails_the_job(monkeypatch):
 
 @pytest.fixture
 def client():
-    with TestClient(create_app(lab=LabJobs(workers=0))) as c:
+    with TestClient(create_app(lab=LabJobs(workers=0)), headers=CLIENT) as c:
         yield c
 
 

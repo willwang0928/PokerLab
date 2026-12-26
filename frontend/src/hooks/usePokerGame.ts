@@ -161,6 +161,10 @@ export function usePokerGame(settings: Settings, paused = false): PokerGame {
       setAnimating(false);
       setThinkingSeat(null);
       setLastEvent(null);
+      // Free the old game's slot (each browser may hold a few games at once). Best
+      // effort: if this fails, the server expires the game when it has been idle.
+      const previous = sessionId.current;
+      if (previous) void api.deleteSession(previous).catch(() => undefined);
       await run(async () => {
         const created = await api.createSession(config);
         setState(created.state);

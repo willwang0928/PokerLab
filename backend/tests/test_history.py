@@ -31,7 +31,7 @@ from pokerlab.history import (
 )
 from pokerlab.session import HeadsUpSession, SessionConfig
 
-from .helpers import stacked_deck
+from .helpers import CLIENT, stacked_deck
 
 T = 1_762_600_000_000.0
 
@@ -320,7 +320,7 @@ def db_path(tmp_path):
 
 
 def client_for(path: str) -> TestClient:
-    return TestClient(create_app(progress=S.ProgressStore(path), allow_seed=True))
+    return TestClient(create_app(progress=S.ProgressStore(path), allow_seed=True), headers=CLIENT)
 
 
 def auth(c: TestClient) -> dict:

@@ -6,7 +6,7 @@ import type { LabConfig, LabEstimate, LabInfo, LabJob, LabJobSummary, LabStrateg
 import { TrajectoryChart } from "./LabCharts";
 import { MatchupDetail, RoundRobin } from "./LabResults";
 
-type Api = Pick<typeof labApi, "info" | "estimate" | "submit" | "get" | "list" | "cancel" | "dealsUrl">;
+type Api = Pick<typeof labApi, "info" | "estimate" | "submit" | "get" | "list" | "cancel" | "deals">;
 
 const FORM_KEY = "pokerlab.lab.form";
 const JOB_KEY = "pokerlab.lab.job";
@@ -188,6 +188,23 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
     }
   };
 
+  // Fetched with the client key and saved from memory (a link could not send the key).
+  const downloadDeals = async (id: string) => {
+    try {
+      const blob = await api.deals(id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `pokerlab-lab-${id}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (e) {
+      setJobError(errorText(e));
+    }
+  };
+
   if (infoError) {
     return (
       <section role="alert" className="surface flex flex-wrap items-center gap-3 rounded-2xl p-5 text-sm text-orange-100">
@@ -227,7 +244,7 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
             setForm({ ...c, strategies: c.strategies[0] === c.strategies[1] && c.strategies.length === 2 ? [c.strategies[0]] : c.strategies });
             void run(c);
           }}
-          csvUrl={api.dealsUrl(job.id)}
+          onDownload={() => void downloadDeals(job.id)}
         />
       )}
       {recent.length > 0 && (
@@ -440,14 +457,14 @@ function Experiment({
   onPair,
   onCancel,
   onRerun,
-  csvUrl,
+  onDownload,
 }: {
   job: LabJob;
   pair: [string, string] | null;
   onPair: (p: [string, string]) => void;
   onCancel: () => void;
   onRerun: (seed?: number) => void;
-  csvUrl: string;
+  onDownload: () => void;
 }) {
   const active = ACTIVE(job.status);
   const report = job.report;
@@ -489,9 +506,9 @@ function Experiment({
                   Run with a new seed
                 </button>
                 {report && (
-                  <a className="btn-dark rounded-xl px-3 py-1.5 text-xs font-semibold" href={csvUrl} download>
+                  <button type="button" className="btn-dark rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={onDownload}>
                     Deals (CSV)
-                  </a>
+                  </button>
                 )}
               </>
             )}

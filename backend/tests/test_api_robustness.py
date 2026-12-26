@@ -5,15 +5,20 @@ import threading
 from fastapi.testclient import TestClient
 
 from pokerlab.api.app import create_app
+from pokerlab.api.owner import owner_of
 from pokerlab.api.store import SessionStore
 from pokerlab.session import HeadsUpSession, SessionStatus
+
+from .helpers import CLIENT, client_key
+
+OWNER = owner_of(client_key())
 
 
 def test_reading_a_session_waits_for_a_move_in_progress():
     store = SessionStore()
-    client = TestClient(create_app(store=store))
+    client = TestClient(create_app(store=store), headers=CLIENT)
     sid = client.post("/api/sessions", json={}).json()["state"]["session_id"]
-    session = store.get(sid)
+    session = store.get(sid, OWNER)
     result = {}
 
     def read():
@@ -29,7 +34,7 @@ def test_reading_a_session_waits_for_a_move_in_progress():
 
 
 def test_concurrent_reads_and_moves_never_fail():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers=CLIENT)
     sid = client.post("/api/sessions", json={"starting_stack": 200}).json()["state"]["session_id"]
     errors: list[int] = []
     stop = threading.Event()
@@ -61,20 +66,22 @@ def test_concurrent_reads_and_moves_never_fail():
 
 def test_client_seeds_are_refused_unless_enabled():
     # A known seed would reveal the opponent's cards.
-    r = TestClient(create_app()).post("/api/sessions", json={"seed": 42})
+    r = TestClient(create_app(), headers=CLIENT).post("/api/sessions", json={"seed": 42})
     assert r.status_code == 400
     assert "Seeded" in r.json()["detail"]
-    r = TestClient(create_app(allow_seed=True)).post("/api/sessions", json={"seed": 42})
+    seeded = TestClient(create_app(allow_seed=True), headers=CLIENT)
+    r = seeded.post("/api/sessions", json={"seed": 42})
     assert r.status_code == 201
 
 
 def test_seeds_can_be_enabled_by_environment(monkeypatch):
     monkeypatch.setenv("POKERLAB_ALLOW_SEED", "1")
-    assert TestClient(create_app()).post("/api/sessions", json={"seed": 1}).status_code == 201
+    c = TestClient(create_app(), headers=CLIENT)
+    assert c.post("/api/sessions", json={"seed": 1}).status_code == 201
 
 
 def test_amounts_must_be_real_integers():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers=CLIENT)
     sid = client.post("/api/sessions", json={}).json()["state"]["session_id"]
     client.post(f"/api/sessions/{sid}/hands")
     for bad in (True, "30", 30.5):
@@ -86,20 +93,20 @@ def test_full_store_evicts_finished_games_before_live_ones():
     store = SessionStore(max_sessions=2)
     live, finished = HeadsUpSession(), HeadsUpSession()
     finished.status = SessionStatus.GAME_OVER
-    store.add(live)
-    store.add(finished)
-    store.add(HeadsUpSession())
-    assert store.get(live.id) is live
-    assert store.get(finished.id) is None
+    store.add(live, "a")
+    store.add(finished, "b")
+    store.add(HeadsUpSession(), "c")
+    assert store.get(live.id, "a") is live
+    assert store.get(finished.id, "b") is None
 
 
 def test_idle_games_expire():
     store = SessionStore(idle_ttl=60)
     old = HeadsUpSession()
-    store.add(old)
+    store.add(old, "a")
     old.last_active -= 61
-    assert store.get(old.id) is None
+    assert store.get(old.id, "a") is None
     fresh = HeadsUpSession()
-    store.add(fresh)
-    assert store.get(fresh.id) is fresh
+    store.add(fresh, "a")
+    assert store.get(fresh.id, "a") is fresh
     assert len(store) == 1

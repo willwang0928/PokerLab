@@ -14,6 +14,7 @@ with the tendencies known when it was made.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -63,6 +64,7 @@ class HandCoach:
         self.iterations = iterations
         self.villain_model = PlayerModel()
         self._hand: _Hand | None = None
+        self._review_lock = threading.Lock()
         self._finished: _Hand | None = None  # the last completed hand (reviewable)
 
     # ------------------------------------------------------------------ recording
@@ -130,9 +132,13 @@ class HandCoach:
 
     def review_hand(self, hand: _Hand) -> dict[str, Any]:
         """Analyse a finished hand (slow: call it outside the session lock)."""
-        if hand.review is None:
-            hand.review = build_review(hand, self.big_blind, self.names, self.iterations)
-        return hand.review
+        # The review and the hand record can be requested at the same time (outside the
+        # session lock); this lock makes the second wait for the first instead of
+        # computing the same review again.
+        with self._review_lock:
+            if hand.review is None:
+                hand.review = build_review(hand, self.big_blind, self.names, self.iterations)
+            return hand.review
 
 
 def build_review(

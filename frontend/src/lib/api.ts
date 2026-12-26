@@ -20,6 +20,7 @@ import type {
   TrainingDifficulty,
   TrainingScenario,
 } from "../types";
+import { CLIENT_HEADER, clientKey } from "./client";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -32,16 +33,25 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
+/** Every request carries this browser's client key (see ``./client``), merged with any
+ * headers the caller sets (the profile key, for example). */
+function withHeaders(init?: RequestInit): RequestInit {
+  return {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers as Record<string, string>), [CLIENT_HEADER]: clientKey() },
+  };
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
-    res = await fetch(`${BASE}${path}`, {
-      headers: { "Content-Type": "application/json" },
-      ...init,
-    });
+    return await fetch(`${BASE}${path}`, withHeaders(init));
   } catch {
     throw new ApiError("Cannot reach the PokerLab server. Is the backend running?", 0);
   }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = body?.detail;
@@ -59,6 +69,8 @@ export const api = {
   createSession: (config: GameConfig) =>
     request<PlayResponse>("/api/sessions", { method: "POST", body: JSON.stringify(config) }),
   getSession: (sessionId: string) => request<GameState>(`/api/sessions/${sessionId}`),
+  /** End a game on the server (its slot is freed for this browser's next one). */
+  deleteSession: (sessionId: string) => request<null>(`/api/sessions/${sessionId}`, { method: "DELETE" }),
   startHand: (sessionId: string) =>
     request<PlayResponse>(`/api/sessions/${sessionId}/hands`, { method: "POST" }),
   act: (sessionId: string, action: ActionType, amount?: number) =>
@@ -151,7 +163,15 @@ export const labApi = {
   get: (id: string) => request<LabJob>(`/api/lab/experiments/${encodeURIComponent(id)}`),
   list: () => request<{ experiments: LabJobSummary[] }>("/api/lab/experiments"),
   cancel: (id: string) => request<LabJob>(`/api/lab/experiments/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** Per-deal results as CSV (a plain link: the browser downloads it). */
-  dealsUrl: (id: string) => `${BASE}/api/lab/experiments/${encodeURIComponent(id)}/deals.csv`,
+  /** Per-deal results as CSV. Fetched rather than linked: a plain link could not carry
+   * the client key, and the key must never go in a URL. */
+  deals: async (id: string): Promise<Blob> => {
+    const res = await send(`/api/lab/experiments/${encodeURIComponent(id)}/deals.csv`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new ApiError(typeof body?.detail === "string" ? body.detail : `Request failed (${res.status})`, res.status);
+    }
+    return res.blob();
+  },
 };
 

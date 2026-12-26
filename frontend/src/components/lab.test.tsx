@@ -26,7 +26,7 @@ function mockApi(over: Partial<Record<string, unknown>> = {}) {
     get: vi.fn().mockResolvedValue(H2H),
     list: vi.fn().mockResolvedValue({ experiments: [] }),
     cancel: vi.fn().mockResolvedValue({ ...RUNNING, status: "cancelled" }),
-    dealsUrl: (id: string) => `/api/lab/experiments/${id}/deals.csv`,
+    deals: vi.fn().mockResolvedValue(new Blob(["a,b,session\n"], { type: "text/csv" })),
     ...over,
   };
 }
@@ -107,8 +107,39 @@ describe("Simulation Lab", () => {
     expect(within(detail).getByTestId("convergence-chart")).toHaveTextContent("same hands unpaired");
     expect(within(detail).getByTestId("matchup-styles")).toHaveTextContent("Maniac");
     expect(screen.getByTestId("lab-cli")).toHaveTextContent("python -m pokerlab.lab aggressive basic --hands 4000 --seed 42");
-    expect(screen.getByRole("link", { name: "Deals (CSV)" })).toHaveAttribute("href", `/api/lab/experiments/${H2H.id}/deals.csv`);
     expect(m.complete).toBe(true);
+  });
+
+  it("downloads the deals through the API (with the client key), not a plain link", async () => {
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
+    const api = mockApi();
+    const created = vi.fn(() => "blob:deals");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
+    render(<LabView api={api} pollMs={10} />);
+    await screen.findByTestId("matchup-detail");
+    expect(screen.queryByRole("link", { name: "Deals (CSV)" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Deals (CSV)" }));
+    await waitFor(() => expect(api.deals).toHaveBeenCalledWith(H2H.id));
+    await waitFor(() => expect(created).toHaveBeenCalled());
+    vi.unstubAllGlobals();
+  });
+
+  it("reports a failed download instead of failing silently", async () => {
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
+    const api = mockApi({ deals: vi.fn().mockRejectedValue(new ApiError("Experiment not found", 404)) });
+    render(<LabView api={api} pollMs={10} />);
+    await screen.findByTestId("matchup-detail");
+    fireEvent.click(screen.getByRole("button", { name: "Deals (CSV)" }));
+    expect(await screen.findByText(/Experiment not found/)).toBeInTheDocument();
+  });
+
+  it("forgets an experiment the server no longer has for this browser (restart or lost key)", async () => {
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
+    const api = mockApi({ get: vi.fn().mockRejectedValue(new ApiError("Experiment not found", 404)) });
+    render(<LabView api={api} pollMs={10} />);
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await waitFor(() => expect(localStorage.getItem("pokerlab.lab.job")).toBeNull());
+    expect(screen.queryByTestId("lab-job")).toBeNull();
   });
 
   it("shows progress and a live chart while running, and can stop", async () => {

@@ -8,7 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokerlab.api.app import create_app
+from pokerlab.api.owner import owner_of
 from pokerlab.coach import training as T
+
+from .helpers import CLIENT, client_key
 
 
 @pytest.fixture
@@ -16,7 +19,7 @@ def client(monkeypatch):
     monkeypatch.setattr(T, "ITERATIONS", 600)
     monkeypatch.setattr(T, "FILTER_ITERATIONS", 300)
     T._generate.cache_clear()
-    return TestClient(create_app(allow_seed=True))
+    return TestClient(create_app(allow_seed=True), headers=CLIENT)
 
 
 def play_a_hand(client, sid, policy="call"):
@@ -79,7 +82,7 @@ def test_review_never_contains_the_opponents_unshown_cards(client):
 
 def _hidden_cards(client, sid):
     # Reach into the server's store (test only) to learn the cards the player never saw.
-    session = client.app.state.sessions.get(sid)
+    session = client.app.state.sessions.get(sid, owner_of(client_key()))
     return [c.code for c in session.hand.players[1].hole]
 
 

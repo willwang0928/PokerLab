@@ -5,6 +5,18 @@ from __future__ import annotations
 from pokerlab.cards import FULL_DECK, Card, Deck, parse_cards
 
 
+def client_key(name: str = "player") -> str:
+    """A well-formed anonymous client key, distinct per name (tests only)."""
+    return (name + "-" * 40)[:40]
+
+
+def client_headers(name: str = "player") -> dict[str, str]:
+    return {"X-PokerLab-Client": client_key(name)}
+
+
+CLIENT = client_headers()
+
+
 def stacked_deck(holes: list[str], board: str = "", button: int = 0) -> Deck:
     """Deck that deals ``holes[seat]`` to each seat and ``board`` as the community cards.
 

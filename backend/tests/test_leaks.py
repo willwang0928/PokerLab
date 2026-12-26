@@ -12,6 +12,8 @@ from pokerlab.coach import leaks as L
 from pokerlab.coach import training
 from pokerlab.history import SUMMARY_VERSION
 
+from .helpers import CLIENT
+
 T0 = 1.8e12
 
 
@@ -444,7 +446,7 @@ def _api(db_path):
     from pokerlab.api.app import create_app
 
     store = S.ProgressStore(db_path)
-    c = TestClient(create_app(progress=store, allow_seed=True))
+    c = TestClient(create_app(progress=store, allow_seed=True), headers=CLIENT)
     key = c.post("/api/profiles", json={"name": "Ana"}).json()["key"]
     return c, store, {"Authorization": f"Bearer {key}"}, key
 
