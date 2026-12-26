@@ -409,6 +409,10 @@ function Setup({
             ? "Choose two strategies (or one, to test it against itself)."
             : error
               ? <span className="text-orange-200">{error}</span>
+              : estimate && estimate.max_seconds && estimate.estimate_seconds > estimate.max_seconds
+                ? <span className="text-orange-200" data-testid="lab-over-budget">
+                    About {duration(estimate.estimate_seconds)}: longer than this server allows ({duration(estimate.max_seconds)}). Choose fewer hands, fewer strategies or faster ones.
+                  </span>
               : estimate
                 ? `${count(estimate.total_hands)} hands · about ${duration(estimate.estimate_seconds)} on ${estimate.workers || 1} ${estimate.workers === 1 || !estimate.workers ? "core" : "cores"}${slowest > 10 ? " (the equity-based levels think about every decision)" : ""}`
                 : "Checking…"}
@@ -531,6 +535,11 @@ function Experiment({
         {job.status === "failed" && (
           <p role="alert" className="mt-3 text-sm text-orange-100">
             The experiment failed: {job.error}
+          </p>
+        )}
+        {job.status === "cancelled" && job.stopped_by === "time_limit" && job.error && (
+          <p role="status" className="mt-3 text-sm text-orange-100" data-testid="lab-time-limit">
+            {job.error}
           </p>
         )}
 

@@ -26,7 +26,7 @@ from ..equity import calculate_equity
 from ..history import SUMMARY_VERSION, HistoryError, replay, summarize, validate_record
 from ..lab import config as lab_config
 from ..lab.config import LabConfig
-from ..lab.jobs import Busy, LabJobs
+from ..lab.jobs import Busy, LabJobs, OverBudget
 from ..lab.strategies import STRATEGIES
 from ..session import HeadsUpSession, SessionConfig, SessionStateError
 from ..storage import (
@@ -37,7 +37,9 @@ from ..storage import (
     StorageUnavailable,
     default_path,
 )
+from . import ratelimit
 from .owner import require_owner
+from .ratelimit import RateLimiter
 from .schemas import (
     ActionRequest,
     AnswerRecord,
@@ -73,6 +75,8 @@ def create_app(
     allow_seed: bool | None = None,
     progress: ProgressStore | None = None,
     lab: LabJobs | None = None,
+    rate_limit: RateLimiter | bool | None = None,
+    lab_enabled: bool | None = None,
 ) -> FastAPI:
     """Build the API.
 
@@ -80,7 +84,9 @@ def create_app(
     the progress database; by default it opens ``POKERLAB_DB`` (or
     ``POKERLAB_DATA_DIR/pokerlab.sqlite3``) the first time it is needed. ``lab`` runs
     Simulation Lab experiments (default: worker processes per ``POKERLAB_LAB_WORKERS``,
-    started on the first experiment).
+    started on the first experiment). ``rate_limit``: a :class:`RateLimiter`, ``False``
+    for none, or ``None`` to follow ``POKERLAB_RATE_LIMIT``. ``lab_enabled`` (default:
+    ``POKERLAB_LAB_ENABLED``, on) switches the Simulation Lab's endpoints off (503).
     """
     lab_jobs = lab if lab is not None else LabJobs()
 
@@ -97,6 +103,30 @@ def create_app(
         allow_seed = os.getenv("POKERLAB_ALLOW_SEED", "").lower() in ("1", "true", "yes")
     app.state.sessions = sessions
     progress_lock = threading.Lock()
+
+    # Per-IP request limits (off unless POKERLAB_RATE_LIMIT is set; see api.ratelimit).
+    # (Compared with None, not by truth: an empty limiter is falsy because of __len__.)
+    if rate_limit is None:
+        rate_limit = RateLimiter() if ratelimit.enabled_by_env() else False
+    limiter = rate_limit if isinstance(rate_limit, RateLimiter) else None
+    app.state.rate_limit = limiter
+
+    def lim(bucket: str) -> list:
+        return [] if limiter is None else [Depends(limiter.dependency(bucket))]
+
+    # The Simulation Lab can be switched off on a server (POKERLAB_LAB_ENABLED=0).
+    if lab_enabled is None:
+        lab_enabled = os.getenv("POKERLAB_LAB_ENABLED", "1").strip().lower() not in (
+            "0", "false", "no", "off",
+        )  # fmt: skip
+
+    def _lab_available() -> None:
+        if not lab_enabled:
+            raise HTTPException(
+                status_code=503, detail="The Simulation Lab is turned off on this server"
+            )
+
+    lab_on = [Depends(_lab_available)]
 
     def _progress() -> ProgressStore:
         nonlocal progress
@@ -132,7 +162,12 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         storage = "ok" if _progress().available else "unavailable"
-        return {"status": "ok", "version": __version__, "storage": storage}
+        return {
+            "status": "ok",
+            "version": __version__,
+            "storage": storage,
+            "lab": "on" if lab_enabled else "off",
+        }
 
     # ------------------------------------------------------------------ progress
 
@@ -150,7 +185,7 @@ def create_app(
         except StorageUnavailable as exc:
             raise HTTPException(status_code=503, detail="Progress storage is unavailable") from exc
 
-    @app.post("/api/profiles", status_code=201)
+    @app.post("/api/profiles", status_code=201, dependencies=lim("profile_create"))
     def create_profile(req: ProfileCreate) -> dict:
         db = _progress()
         if not db.available:
@@ -158,23 +193,23 @@ def create_app(
         key, profile = db.create_profile(req.name.strip() or "Player")
         return {"key": key, "profile": profile.view({"answers": 0, "decisions": 0})}
 
-    @app.get("/api/profile")
+    @app.get("/api/profile", dependencies=lim("profile"))
     def get_profile(authorization: str | None = Header(None)) -> dict:
         db, profile = _authed(authorization)
         return profile.view(db.counts(profile))
 
-    @app.patch("/api/profile")
+    @app.patch("/api/profile", dependencies=lim("profile"))
     def update_profile(req: ProfileUpdate, authorization: str | None = Header(None)) -> dict:
         db, profile = _authed(authorization)
         return db.rename(profile, req.name.strip() or profile.name).view(db.counts(profile))
 
-    @app.delete("/api/profile", status_code=204)
+    @app.delete("/api/profile", status_code=204, dependencies=lim("profile"))
     def delete_profile(authorization: str | None = Header(None)) -> Response:
         db, profile = _authed(authorization)
         db.delete_profile(profile)
         return Response(status_code=204)
 
-    @app.get("/api/profile/records")
+    @app.get("/api/profile/records", dependencies=lim("profile"))
     def get_records(
         limit: int = Query(20_000, ge=1, le=50_000),
         authorization: str | None = Header(None),
@@ -184,7 +219,7 @@ def create_app(
         counts = db.counts(profile)
         return {**records, "truncated": any(counts[k] > len(records[k]) for k in records)}
 
-    @app.post("/api/profile/records")
+    @app.post("/api/profile/records", dependencies=lim("profile"))
     def add_records(req: RecordUpload, authorization: str | None = Header(None)) -> dict:
         db, profile = _authed(authorization)
         valid: dict[str, list[dict]] = {}
@@ -219,7 +254,7 @@ def create_app(
 
     # ------------------------------------------------------------------ hand histories
 
-    @app.post("/api/profile/hands")
+    @app.post("/api/profile/hands", dependencies=lim("profile"))
     def add_hands(req: HandUpload, authorization: str | None = Header(None)) -> dict:
         """Store completed hands. Each record is validated and replayed first; a record
         that does not add up, or that shows opponent cards that were never revealed, is
@@ -258,7 +293,7 @@ def create_app(
         db.update_summaries(profile, fresh)
         return [fresh.get(s["id"], s) for s in rows]
 
-    @app.get("/api/profile/hands")
+    @app.get("/api/profile/hands", dependencies=lim("profile"))
     def list_hands(
         limit: int = Query(500, ge=1, le=5000),
         authorization: str | None = Header(None),
@@ -273,7 +308,7 @@ def create_app(
     leak_cache: dict[int, tuple[float, dict[str, Any]]] = {}
     leak_lock = threading.Lock()
 
-    @app.get("/api/profile/leaks")
+    @app.get("/api/profile/leaks", dependencies=lim("profile"))
     def leaks(authorization: str | None = Header(None)) -> dict:
         """Recurring weaknesses in the most recent hands, with their evidence, strengths,
         what lacks data, trends and practice follow-up (see ``coach.leaks``)."""
@@ -296,7 +331,7 @@ def create_app(
 
     analytics_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
 
-    @app.get("/api/profile/analytics")
+    @app.get("/api/profile/analytics", dependencies=lim("profile"))
     def analytics(
         difficulty: Literal[DIFFICULTIES] | None = None,  # type: ignore[valid-type]
         last: int | None = Query(None, ge=1, le=ANALYTICS_WINDOW),
@@ -322,7 +357,7 @@ def create_app(
             analytics_cache[key] = (profile.updated_at, report)
         return report
 
-    @app.get("/api/profile/hands/{hand_id}")
+    @app.get("/api/profile/hands/{hand_id}", dependencies=lim("profile"))
     def get_hand(hand_id: str, authorization: str | None = Header(None)) -> dict:
         """One saved hand with its replay: the table after every event."""
         db, profile = _authed(authorization)
@@ -340,7 +375,12 @@ def create_app(
             ) from exc
         return {"record": record, "frames": frames}
 
-    @app.post("/api/sessions", status_code=201, response_model=PlayResponse)
+    @app.post(
+        "/api/sessions",
+        status_code=201,
+        response_model=PlayResponse,
+        dependencies=lim("session_create"),
+    )
     def create_session(
         req: CreateSessionRequest, owner: str = Depends(require_owner)
     ) -> PlayResponse:
@@ -361,20 +401,22 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return PlayResponse(state=session.view(), steps=[])
 
-    @app.get("/api/sessions/{session_id}")
+    @app.get("/api/sessions/{session_id}", dependencies=lim("play"))
     def get_session(session_id: str, owner: str = Depends(require_owner)) -> dict:
         session = _get(session_id, owner)
         # Under the session lock, so a read never sees a move half-applied.
         with session.lock:
             return session.view()
 
-    @app.delete("/api/sessions/{session_id}", status_code=204)
+    @app.delete("/api/sessions/{session_id}", status_code=204, dependencies=lim("play"))
     def delete_session(session_id: str, owner: str = Depends(require_owner)) -> Response:
         if not sessions.remove(session_id, owner):
             raise HTTPException(status_code=404, detail="Session not found")
         return Response(status_code=204)
 
-    @app.post("/api/sessions/{session_id}/hands", response_model=PlayResponse)
+    @app.post(
+        "/api/sessions/{session_id}/hands", response_model=PlayResponse, dependencies=lim("play")
+    )
     def start_hand(session_id: str, owner: str = Depends(require_owner)) -> PlayResponse:
         session = _get(session_id, owner)
         with session.lock:
@@ -384,7 +426,9 @@ def create_app(
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
             return PlayResponse(state=session.view(), steps=[s.__dict__ for s in steps])
 
-    @app.post("/api/sessions/{session_id}/actions", response_model=PlayResponse)
+    @app.post(
+        "/api/sessions/{session_id}/actions", response_model=PlayResponse, dependencies=lim("play")
+    )
     def act(
         session_id: str, req: ActionRequest, owner: str = Depends(require_owner)
     ) -> PlayResponse:
@@ -398,7 +442,7 @@ def create_app(
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             return PlayResponse(state=session.view(), steps=[s.__dict__ for s in steps])
 
-    @app.get("/api/sessions/{session_id}/hands/{hand_number}/review")
+    @app.get("/api/sessions/{session_id}/hands/{hand_number}/review", dependencies=lim("review"))
     def review_hand(session_id: str, hand_number: int, owner: str = Depends(require_owner)) -> dict:
         """Coaching review of the latest finished hand (only once it is over)."""
         session = _get(session_id, owner)
@@ -409,7 +453,7 @@ def create_app(
         # The analysis is slow; it runs outside the lock so play is never blocked.
         return session.coach.review_hand(hand)
 
-    @app.get("/api/sessions/{session_id}/hands/{hand_number}/record")
+    @app.get("/api/sessions/{session_id}/hands/{hand_number}/record", dependencies=lim("review"))
     def hand_record(session_id: str, hand_number: int, owner: str = Depends(require_owner)) -> dict:
         """The hand-history record of a recently finished hand, for saving to a profile.
 
@@ -421,7 +465,7 @@ def create_app(
         return record
 
     # Training scenarios contain no hidden cards, so seeds are always allowed here.
-    @app.get("/api/training/scenario")
+    @app.get("/api/training/scenario", dependencies=lim("training"))
     def training_scenario(
         difficulty: TrainingDifficulty = "beginner",
         concept: TrainingConcept = "pot_odds",
@@ -434,7 +478,7 @@ def create_app(
         except training.ScenarioError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/training/practice")
+    @app.post("/api/training/practice", dependencies=lim("training"))
     def training_practice(req: PracticeRequest) -> dict:
         try:
             spot = Spot.from_dict(req.spot)
@@ -442,7 +486,7 @@ def create_app(
         except (SpotError, training.ScenarioError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/training/answer")
+    @app.post("/api/training/answer", dependencies=lim("training"))
     def training_answer(req: AnswerRequest) -> dict:
         try:
             return training.answer(req.id, req.choice)
@@ -451,7 +495,7 @@ def create_app(
 
     # ------------------------------------------------------------------ simulation lab
 
-    @app.get("/api/lab/strategies")
+    @app.get("/api/lab/strategies", dependencies=lim("lab_read") + lab_on)
     def lab_strategies() -> dict:
         """The strategies the lab can compare, its limits and defaults (v0.5.0)."""
         return {
@@ -466,6 +510,8 @@ def create_app(
                 "stacks_bb": list(lab_config.STACKS_BB),
                 "session_range": list(lab_config.SESSION_RANGE),
                 "max_seed": lab_config.MAX_SEED,
+                "max_seconds": lab_jobs.max_seconds,  # estimated run time allowed (or None)
+                "max_runtime_seconds": lab_jobs.max_runtime,  # actual run time allowed
             },
             "defaults": LabConfig(strategies=("advanced", "intermediate")).view(),
             "version": __version__,
@@ -477,7 +523,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @app.post("/api/lab/estimate")
+    @app.post("/api/lab/estimate", dependencies=lim("lab_read") + lab_on)
     def lab_estimate(req: LabRequest) -> dict:
         """Validate an experiment and estimate how long it will take, without running it."""
         cfg = _lab_config(req)
@@ -486,10 +532,11 @@ def create_app(
             "matchups": len(cfg.matchups),
             "total_hands": cfg.total_hands,
             "estimate_seconds": lab_jobs.estimate(cfg),
+            "max_seconds": lab_jobs.max_seconds,
             "workers": lab_jobs.workers,
         }
 
-    @app.post("/api/lab/experiments", status_code=202)
+    @app.post("/api/lab/experiments", status_code=202, dependencies=lim("lab_submit") + lab_on)
     def lab_submit(req: LabRequest, owner: str = Depends(require_owner)) -> dict:
         """Start an experiment in the background; poll it with GET."""
         cfg = _lab_config(req)
@@ -497,21 +544,23 @@ def create_app(
             return lab_jobs.submit(cfg, owner)
         except Busy as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except OverBudget as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @app.get("/api/lab/experiments")
+    @app.get("/api/lab/experiments", dependencies=lim("lab_read") + lab_on)
     def lab_list(owner: str = Depends(require_owner)) -> dict:
         """This client's recent experiments, newest first (kept in memory until the server
         restarts)."""
         return {"experiments": lab_jobs.list(owner)}
 
-    @app.get("/api/lab/experiments/{job_id}")
+    @app.get("/api/lab/experiments/{job_id}", dependencies=lim("lab_read") + lab_on)
     def lab_get(job_id: str, owner: str = Depends(require_owner)) -> dict:
         job = lab_jobs.get(job_id, owner)
         if job is None:
             raise HTTPException(status_code=404, detail="Experiment not found")
         return job
 
-    @app.delete("/api/lab/experiments/{job_id}")
+    @app.delete("/api/lab/experiments/{job_id}", dependencies=lim("lab_read") + lab_on)
     def lab_cancel(job_id: str, owner: str = Depends(require_owner)) -> dict:
         """Stop an experiment. Sessions already finished are kept and reported."""
         job = lab_jobs.cancel(job_id, owner)
@@ -519,7 +568,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Experiment not found")
         return job
 
-    @app.get("/api/lab/experiments/{job_id}/deals.csv")
+    @app.get("/api/lab/experiments/{job_id}/deals.csv", dependencies=lim("lab_read") + lab_on)
     def lab_deals(job_id: str, owner: str = Depends(require_owner)) -> StreamingResponse:
         """Every deal's result for strategy A, in bb, for analysis elsewhere."""
         rows = lab_jobs.deals(job_id, owner)
@@ -537,7 +586,7 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="pokerlab-lab-{job_id}.csv"'},
         )
 
-    @app.post("/api/equity", response_model=EquityResponse)
+    @app.post("/api/equity", response_model=EquityResponse, dependencies=lim("equity"))
     def equity(req: EquityRequest) -> EquityResponse:
         try:
             r = calculate_equity(

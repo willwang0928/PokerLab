@@ -269,7 +269,13 @@ correction from the runs the server completes.
   game-theory-optimal benchmark, and depend on the PokerLab version.
 * **Running intervals are descriptive.** Only the final interval of a run that was not
   stopped because of its result has its stated coverage.
-* **Stopping is per session.** Stopping an experiment drops its queued sessions; sessions
-  already running finish in the background and are discarded, so a slow pairing can keep
-  the cores busy for up to one session afterwards. Shutting the server down abandons them
-  on Python 3.14 and waits for them on older versions.
+* **Stopping ends running sessions.** Stopping an experiment (or reaching the server's
+  run-time limit, `POKERLAB_LAB_MAX_RUNTIME`) drops its queued sessions and terminates the
+  worker processes, so the sessions still running are discarded at once rather than
+  keeping the cores busy; the next experiment starts a fresh pool. Results are unaffected:
+  only complete sessions are reported, and sessions are deterministic. Sessions run in
+  the server process (`POKERLAB_LAB_WORKERS=0`) cannot be interrupted and finish first.
+* **Estimated and actual time.** A server can refuse experiments whose *estimated* time
+  exceeds a budget (`POKERLAB_LAB_MAX_SECONDS`); the estimate is a cost model and can be
+  wrong, so the *actual* run time is limited separately. See
+  [`deployment.md`](deployment.md).

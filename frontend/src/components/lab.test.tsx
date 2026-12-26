@@ -142,6 +142,24 @@ describe("Simulation Lab", () => {
     expect(screen.queryByTestId("lab-job")).toBeNull();
   });
 
+  it("warns before running an experiment longer than the server allows", async () => {
+    const api = mockApi({
+      estimate: vi.fn().mockImplementation(async (config) => ({
+        config, matchups: 1, total_hands: config.hands, estimate_seconds: 1500, max_seconds: 600, workers: 1,
+      })),
+    });
+    render(<LabView api={api} pollMs={10} />);
+    expect(await screen.findByTestId("lab-over-budget")).toHaveTextContent(/longer than this server allows \(10 min\)/);
+  });
+
+  it("explains an experiment stopped by the server's time limit", async () => {
+    const stopped = { ...H2H, status: "cancelled", stopped_by: "time_limit",
+      error: "Stopped at this server's time limit (20 min); the sessions that finished are reported." };
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(H2H.id));
+    render(<LabView api={mockApi({ get: vi.fn().mockResolvedValue(stopped) })} pollMs={10} />);
+    expect(await screen.findByTestId("lab-time-limit")).toHaveTextContent(/time limit \(20 min\)/);
+  });
+
   it("shows progress and a live chart while running, and can stop", async () => {
     localStorage.setItem("pokerlab.lab.job", JSON.stringify(RUNNING.id));
     const api = mockApi({ get: vi.fn().mockResolvedValue(RUNNING) });

@@ -737,6 +737,10 @@ export interface LabInfo {
     stacks_bb: number[];
     session_range: [number, number];
     max_seed: number;
+    /** Largest estimated run time this server accepts, in seconds (null: no limit). */
+    max_seconds?: number | null;
+    /** Actual run time after which a running experiment is stopped (null: no limit). */
+    max_runtime_seconds?: number | null;
   };
   defaults: LabConfig;
   version: string;
@@ -747,6 +751,7 @@ export interface LabEstimate {
   matchups: number;
   total_hands: number;
   estimate_seconds: number;
+  max_seconds?: number | null;
   workers: number;
 }
 
@@ -886,6 +891,9 @@ export interface LabJobMatchup {
 export interface LabJob extends LabJobSummary {
   workers: number;
   estimate_seconds: number;
+  max_runtime_seconds?: number | null;
+  /** Why a cancelled experiment stopped: the user, or the server's time limit. */
+  stopped_by?: "user" | "time_limit" | null;
   error: string | null;
   matchups: LabJobMatchup[];
   report: LabReport | null;

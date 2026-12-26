@@ -314,7 +314,7 @@ npm run dev                            # http://localhost:5173 (proxies /api to 
 ```
 </details>
 
-Configuration is optional. See [`.env.example`](.env.example). Progress is stored in `backend/data/pokerlab.sqlite3` by default (`POKERLAB_DATA_DIR` or `POKERLAB_DB` to change it); back it up by copying the file while the server is stopped. Deleting it removes every profile, and the browsers that still hold progress offer to save it again.
+Configuration is optional. See [`.env.example`](.env.example). To let other people use your server, read [`docs/deployment.md`](docs/deployment.md) first: it must run as a single process, and it explains the isolation between users, the resource limits (`POKERLAB_RATE_LIMIT`, `POKERLAB_LAB_MAX_SECONDS`, …) and suggested public settings ([`deploy/public.env.example`](deploy/public.env.example)). Progress is stored in `backend/data/pokerlab.sqlite3` by default (`POKERLAB_DATA_DIR` or `POKERLAB_DB` to change it); back it up by copying the file while the server is stopped. Deleting it removes every profile, and the browsers that still hold progress offer to save it again.
 
 ## Testing
 
@@ -441,10 +441,10 @@ Illegal actions return `400` with an explanation. Out-of-turn or out-of-state re
 ## Security and privacy
 
 - Progress contains poker statistics and an optional profile name, nothing else. It is stored on your own PokerLab server and in your browser; nothing is sent to third parties.
-- **Games and experiments are private to the browser that started them.** Ownership comes from an anonymous client key (a random 256-bit value in the browser's local storage, sent only in the `X-PokerLab-Client` header, never in a URL, never logged; the server keeps only its SHA-256 hash). Anyone else's request for that game or experiment, including reviews, hand records, cancelling, deleting and CSV exports, gets `404`. Each browser may hold 5 games (a sixth replaces its own least recently used one) and one queued or running experiment; a full server refuses new games (`503`) rather than ending someone's live game. Anyone can make up a new key, so this is isolation between users, not protection against abuse.
+- **Games and experiments are private to the browser that started them.** Ownership comes from an anonymous client key (a random 256-bit value in the browser's local storage, sent only in the `X-PokerLab-Client` header, never in a URL, never logged; the server keeps only its SHA-256 hash). Anyone else's request for that game or experiment, including reviews, hand records, cancelling, deleting and CSV exports, gets `404`. Each browser may hold 5 games (a sixth replaces its own least recently used one) and one queued or running experiment; a full server refuses new games (`503`) rather than ending someone's live game. Anyone can make up a new key, so this is isolation between users, not protection against abuse: that is the job of the per-IP rate limits (`POKERLAB_RATE_LIMIT=1`, see [`docs/deployment.md`](docs/deployment.md)).
 - A profile key is a bearer secret: anyone with it, and access to the same server, can read and change that profile. It is kept in the browser's local storage, shown only on request, sent only in the `Authorization` header (never in URLs, so it does not appear in server logs), and stored on the server only as a SHA-256 hash.
 - The API checks every record, caps request sizes and the number of records per profile, and allows browser requests only from the configured origins (`POKERLAB_CORS_ORIGINS`).
-- There are no user accounts or passwords. PokerLab is meant to run on your own machine or a trusted network; exposing it to the internet would need HTTPS and rate limiting in front of it.
+- There are no user accounts or passwords. A public server needs HTTPS in front of it, the settings in [`deploy/public.env.example`](deploy/public.env.example), and a single server process (games and experiments live in its memory); see [`docs/deployment.md`](docs/deployment.md).
 
 ## License
 

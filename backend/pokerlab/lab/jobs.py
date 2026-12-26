@@ -51,6 +51,17 @@ HISTORY = 10  # finished jobs kept per owner
 MAX_JOBS = 200  # finished jobs kept over all owners (oldest dropped first)
 CACHE_MATCHUPS = 48
 LIVE_POINTS = 300  # trajectory points in a running job's live view
+DEFAULT_NICE = 10  # worker processes run at lower CPU priority than the web server
+RUNTIME_SLACK = 2.0  # default actual-time limit = this × the estimated-time budget
+
+
+def _env_seconds(name: str) -> float | None:
+    """A positive number of seconds from the environment, or ``None`` (unset/empty/0)."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    value = float(raw)
+    return value if value > 0 else None
 
 
 def default_workers() -> int:
@@ -70,6 +81,10 @@ class OwnerBusy(Busy):
     """This owner already has an experiment queued or running."""
 
 
+class OverBudget(ValueError):
+    """The experiment's estimated run time exceeds the server's budget."""
+
+
 # --------------------------------------------------------------------------- execution
 
 
@@ -86,8 +101,9 @@ class WorkerPool:
     results are exactly what they would have been.
     """
 
-    def __init__(self, workers: int):
+    def __init__(self, workers: int, nice: int = 0):
         self.workers = workers
+        self.nice = nice
         self._executor: ProcessPoolExecutor | None = None
         self._lock = threading.Lock()
         self.restarts = 0
@@ -95,7 +111,7 @@ class WorkerPool:
     def get(self) -> ProcessPoolExecutor:
         with self._lock:
             if self._executor is None:
-                self._executor = _pool(self.workers)
+                self._executor = _pool(self.workers, self.nice)
             return self._executor
 
     def replace(self, broken: ProcessPoolExecutor) -> None:
@@ -110,6 +126,17 @@ class WorkerPool:
             executor, self._executor = self._executor, None
         if executor is not None:
             _stop_pool(executor)
+
+    def kill(self) -> None:
+        """Terminate the workers now, abandoning whatever they are simulating; the next
+        :meth:`get` starts a fresh pool. Used when a job is stopped or runs out of time,
+        so a long session cannot keep the cores busy afterwards. Safe for results: a
+        killed session is discarded, and sessions are deterministic, so any later run
+        of it gives exactly the same result."""
+        with self._lock:
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            _kill_pool(executor)
 
 
 def execute(
@@ -187,12 +214,19 @@ def run(cfg: LabConfig, workers: int = 0, on_block: Callable[[BlockResult], None
     )
 
 
-def _watch_parent(parent: int) -> None:
-    """Worker initializer: exit when the process that started the pool is gone.
+def _watch_parent(parent: int, nice: int = 0) -> None:
+    """Worker initializer: exit when the process that started the pool is gone, and
+    lower this worker's CPU priority by ``nice`` so that, when cores are scarce, the web
+    server (games, reviews) is served first. Priority changes speed only, never results.
 
     A server that is killed outright (a crash, ``kill -9``) cannot shut its pool down,
     and idle workers would otherwise live on as orphans holding memory.
     """
+    if nice:
+        try:
+            os.nice(nice)
+        except (AttributeError, OSError):  # pragma: no cover - not available here
+            log.debug("could not lower lab worker priority", exc_info=True)
 
     def watch() -> None:
         while True:
@@ -203,14 +237,33 @@ def _watch_parent(parent: int) -> None:
     threading.Thread(target=watch, name="lab-parent-watch", daemon=True).start()
 
 
-def _pool(workers: int) -> ProcessPoolExecutor:
+def _pool(workers: int, nice: int = 0) -> ProcessPoolExecutor:
     # "spawn": the server process has threads, and forking a threaded process is unsafe.
     return ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
         initializer=_watch_parent,
-        initargs=(os.getpid(),),
+        initargs=(os.getpid(), nice),
     )
+
+
+def _kill_pool(executor: ProcessPoolExecutor) -> None:
+    """Terminate a pool's workers immediately (running sessions are lost)."""
+    terminate = getattr(executor, "terminate_workers", None)  # Python 3.14+
+    if terminate is not None:
+        try:
+            terminate()
+            return
+        except Exception:  # pragma: no cover - fall back below
+            log.debug("terminate_workers failed", exc_info=True)
+    # Older Pythons: terminate the processes ourselves (the executor's own attribute;
+    # without it, the running sessions finish and are discarded).
+    for proc in list(getattr(executor, "_processes", {}).values()):
+        try:
+            proc.terminate()
+        except Exception:  # pragma: no cover - already gone
+            pass
+    executor.shutdown(wait=False, cancel_futures=True)
 
 
 def _stop_pool(executor: ProcessPoolExecutor) -> None:
@@ -256,6 +309,7 @@ class Job:
     hands_run: int = 0  # simulated in this job (not from the cache), for the rate
     cpu_seconds: float = 0.0
     error: str | None = None
+    stopped_by: str | None = None  # "user" or "time_limit" when cancelled
     report: dict | None = None
     matchups: list[_Matchup] = field(default_factory=list)
     cancel: threading.Event = field(default_factory=threading.Event)
@@ -266,14 +320,46 @@ class Job:
 
 
 class LabJobs:
-    def __init__(self, workers: int | None = None):
+    """The job manager. Resource limits (all optional, from the environment by default):
+
+    * ``max_seconds`` (``POKERLAB_LAB_MAX_SECONDS``): the largest *estimated* run time
+      accepted; bigger experiments are refused at submission (:class:`OverBudget`).
+    * ``max_runtime`` (``POKERLAB_LAB_MAX_RUNTIME``, default ``RUNTIME_SLACK`` ×
+      ``max_seconds``): the *actual* run time after which a running job is stopped, its
+      workers terminated, and its finished sessions reported. Estimates come from a
+      cost model and can be wrong (an unusual pairing, a slower machine); this limit is
+      what guarantees that no job holds the cores for longer.
+    * ``nice`` (``POKERLAB_LAB_NICE``, default 10): worker CPU priority reduction.
+    """
+
+    def __init__(
+        self,
+        workers: int | None = None,
+        max_seconds: float | None = None,
+        max_runtime: float | None = None,
+        nice: int | None = None,
+    ):
         self.workers = default_workers() if workers is None else workers
+        self.max_seconds = (
+            _env_seconds("POKERLAB_LAB_MAX_SECONDS") if max_seconds is None else max_seconds
+        )
+        if max_runtime is None:
+            max_runtime = _env_seconds("POKERLAB_LAB_MAX_RUNTIME")
+            if max_runtime is None and self.max_seconds:
+                max_runtime = RUNTIME_SLACK * self.max_seconds
+        self.max_runtime = max_runtime
+        if nice is None:
+            raw = os.getenv("POKERLAB_LAB_NICE", "").strip()
+            nice = int(raw) if raw else DEFAULT_NICE
+        self.nice = nice
         self._lock = threading.Lock()
         self._wake = threading.Condition(self._lock)
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._queue: deque[str] = deque()
         self._cache: OrderedDict[tuple, tuple[dict, list[BlockResult]]] = OrderedDict()
-        self._pool: WorkerPool | None = WorkerPool(self.workers) if self.workers > 0 else None
+        self._pool: WorkerPool | None = (
+            WorkerPool(self.workers, self.nice) if self.workers > 0 else None
+        )
         self._thread: threading.Thread | None = None
         self._closed = False
         # Observed ÷ modelled run time on this machine, learned from finished runs.
@@ -310,6 +396,14 @@ class LabJobs:
                     m.cached = True
                     job.hands_done += cfg.hands
                 job.matchups.append(m)
+            if not all(m.cached for m in job.matchups) and self.max_seconds:
+                expected = self.estimate(cfg)
+                if expected > self.max_seconds:
+                    raise OverBudget(
+                        f"This experiment is estimated to take {_minutes(expected)}; this "
+                        f"server runs experiments of up to {_minutes(self.max_seconds)}. "
+                        "Choose fewer hands, fewer strategies or faster ones."
+                    )
             self._jobs[job.id] = job
             if all(m.cached for m in job.matchups):
                 self._finish(job, "done")
@@ -347,6 +441,7 @@ class LabJobs:
                 self._queue.remove(job.id)
                 self._finish(job, "cancelled")
             elif job.status == "running":
+                job.stopped_by = "user"
                 job.cancel.set()  # the dispatcher finishes it
             return self._view(job)
 
@@ -423,7 +518,20 @@ class LabJobs:
         cfg = job.config
         index = {(m.a, m.b): m for m in job.matchups}
         tasks = [t for m in job.matchups if not m.cached for t in cfg.blocks(m.a, m.b)]
-        for _, res in execute(tasks, self._pool, job.cancel.is_set):
+        deadline = (job.started or time.time()) + self.max_runtime if self.max_runtime else None
+
+        def stop() -> bool:
+            if job.cancel.is_set():
+                return True
+            if deadline is not None and time.time() > deadline:
+                job.stopped_by = "time_limit"
+                job.cancel.set()
+                return True
+            return False
+
+        finished = 0
+        for _, res in execute(tasks, self._pool, stop):
+            finished += 1
             with self._lock:
                 m = index[(res.a, res.b)]
                 m.blocks[res.session] = res
@@ -438,8 +546,20 @@ class LabJobs:
                     )
                     while len(self._cache) > CACHE_MATCHUPS:
                         self._cache.popitem(last=False)
+        if finished < len(tasks) and self._pool is not None:
+            # Stopped early: end the sessions still running rather than letting them
+            # occupy the workers (one job runs at a time, so they are all this job's).
+            self._pool.kill()
         with self._lock:
-            self._finish(job, "cancelled" if job.cancel.is_set() else "done")
+            if not job.cancel.is_set():
+                self._finish(job, "done")
+            elif job.stopped_by == "time_limit":
+                self._finish(job, "cancelled", (
+                    f"Stopped at this server's time limit ({_minutes(self.max_runtime)}); "
+                    "the sessions that finished are reported."
+                ))  # fmt: skip
+            else:
+                self._finish(job, "cancelled")
 
     # ------------------------------------------------------------------ views
 
@@ -542,6 +662,8 @@ class LabJobs:
         out = self._summary(job)
         out["workers"] = job.workers
         out["estimate_seconds"] = self.estimate(job.config)
+        out["max_runtime_seconds"] = self.max_runtime
+        out["stopped_by"] = job.stopped_by
         out["error"] = job.error
         out["matchups"] = []
         for m in job.matchups:
@@ -564,3 +686,11 @@ class LabJobs:
             out["matchups"].append(row)
         out["report"] = job.report
         return out
+
+
+def _minutes(seconds: float | None) -> str:
+    if seconds is None:
+        return "no limit"
+    if seconds < 90:
+        return f"{seconds:.0f} s"
+    return f"{seconds / 60:.0f} min"
