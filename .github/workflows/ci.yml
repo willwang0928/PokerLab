@@ -84,3 +84,35 @@ jobs:
           docker compose --env-file deploy/pokerlab.env up -d --no-build caddy
           sleep 5
           ! curl -sk --max-time 5 https://localhost/
+
+  mac-app:
+    name: Mac app
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build and install
+        run: APP_PYTHON="$(command -v python3)" make app
+      - name: The build leaves no server running
+        run: "! pgrep -fl -- '-m pokerlab'"
+      - name: Open, update while open, quit, force-quit
+        run: |
+          up() { for i in $(seq 1 240); do curl -fs http://127.0.0.1:8917/api/health && echo && return; sleep 0.25; done; cat ~/Library/Logs/PokerLab/*; return 1; }
+          down() { for i in $(seq 1 60); do curl -s http://127.0.0.1:8917/ >/dev/null || return 0; sleep 0.25; done; return 1; }
+          app() { pgrep -f '^/Applications/PokerLab.app/Contents/MacOS/'; }
+          open /Applications/PokerLab.app; up
+          before=$(app)
+          APP_PYTHON="$(command -v python3)" make app; up          # reopens by itself
+          test "$(app)" != "$before"
+          ls ~/Library/Application\ Support/PokerLab/backups/*.gz
+          kill "$(app)"; down
+          for i in $(seq 1 20); do app || break; sleep 0.25; done; ! app
+          open /Applications/PokerLab.app; up
+          kill -9 "$(app)"; down                                   # no server left behind

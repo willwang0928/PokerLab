@@ -52,6 +52,9 @@ npm run dev                            # http://localhost:5173 (proxies /api to 
 ```
 </details>
 
+**On a Mac**, `make app` installs PokerLab as an ordinary app that opens from Applications
+or the Dock, without a terminal: [`docs/mac-app.md`](docs/mac-app.md).
+
 Settings are optional ([`.env.example`](.env.example)). Progress is saved in
 `backend/data/pokerlab.sqlite3`.
 
@@ -138,13 +141,15 @@ hosting comparison. Students can host it for $0:
 |---|---|
 | [`docs/lab.md`](docs/lab.md) | Simulation Lab: protocol, statistics, validation, limitations |
 | [`docs/calibration.md`](docs/calibration.md) | How the coach's verdicts and leak detection were tested |
+| [`docs/mac-app.md`](docs/mac-app.md) | The Mac app: installing, updating, where progress is kept |
 | [`docs/operations.md`](docs/operations.md) | Server setup, updates, rollback, monitoring, backups |
 | [`docs/deployment.md`](docs/deployment.md) | Isolation, limits, security, performance, hosting |
 | [`docs/development.md`](docs/development.md) | Code structure, API, tests |
 | [`CHANGELOG.md`](CHANGELOG.md) | Every version, with details and measurements |
 
 **Tests:** `make test` and `make lint`. CI runs them on Python 3.11–3.13, builds the Docker
-image, and deploys and checks the password-protected stack on every push.
+image, deploys and checks the password-protected stack, and builds and opens the Mac app on
+every push.
 
 ## Status and roadmap
 

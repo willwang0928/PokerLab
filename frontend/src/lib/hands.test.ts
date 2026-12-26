@@ -98,7 +98,10 @@ describe("the waiting queue", () => {
   });
 
   it("caps the queue and ignores unreadable data", () => {
-    for (let i = 0; i < PENDING_LIMIT + 3; i++) queueHand("p", "e", { ...folded, id: `h${i}` });
+    // Fill the queue in one write (one queueHand per hand is quadratic: slow on a busy machine).
+    const hands = Array.from({ length: PENDING_LIMIT }, (_, i) => ({ ...folded, id: `h${i}` }));
+    localStorage.setItem("pokerlab.hands.pending.v1.p", JSON.stringify({ epoch: "e", hands }));
+    for (let i = PENDING_LIMIT; i < PENDING_LIMIT + 3; i++) queueHand("p", "e", { ...folded, id: `h${i}` });
     const q = pendingHands("p", "e");
     expect(q).toHaveLength(PENDING_LIMIT);
     expect(q[0].id).toBe("h3");

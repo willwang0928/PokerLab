@@ -26,6 +26,9 @@ have changed the numbers or behaviour.
 - A **password-protected staging mode**, on by default, that fails closed.
 - Verified daily backups (`python -m pokerlab.backup`). A failed backup, or a new server without a database yet, is retried after five minutes, not a day.
 
+**Mac app** ([`docs/mac-app.md`](docs/mac-app.md))
+- `make app` installs PokerLab.app (about 30 MB): a native window around the same server and compiled frontend, started and stopped with the app. The same command updates it, after testing the new version and backing up progress.
+
 **Not included:** accounts, multiplayer, optimal-play benchmarks. No public server exists yet.
 
 ## 0.4.8 — Performance analytics (2026-11-21)

@@ -1,4 +1,4 @@
-.PHONY: install backend frontend dev test lint
+.PHONY: install backend frontend dev test lint app
 
 install:
 	cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -24,3 +24,7 @@ test:
 lint:
 	cd backend && .venv/bin/ruff check . && .venv/bin/ruff format --check .
 	cd frontend && npm run typecheck
+
+# Build PokerLab.app and install or update it in /Applications (docs/mac-app.md).
+app:
+	./macos/build.sh
