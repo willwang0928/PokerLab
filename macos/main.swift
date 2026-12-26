@@ -23,6 +23,7 @@ let logDir = library.appendingPathComponent("Logs/\(appName)")
 /// One `python -m pokerlab` process.
 final class Server {
     let process = Process()
+    let log: URL
     private let lifeline = Pipe()  // closes when this app ends, however it ends
     var onExit: (() -> Void)?
     private let ended = DispatchGroup()
@@ -33,7 +34,7 @@ final class Server {
                                attributes: [.posixPermissions: 0o700])
         try fm.createDirectory(at: logDir, withIntermediateDirectories: true)
         // Only this run's log and the one before are kept.
-        let log = logDir.appendingPathComponent("\(name).log")
+        log = logDir.appendingPathComponent("\(name).log")
         let old = logDir.appendingPathComponent("\(name).previous.log")
         try? fm.removeItem(at: old)
         try? fm.moveItem(at: log, to: old)
@@ -61,6 +62,7 @@ final class Server {
             "POKERLAB_EXIT_WITH_STDIN": "1",
             "POKERLAB_AUTO_BACKUP_HOURS": "24",
             "POKERLAB_ACCESS_LOG": "0",
+            "POKERLAB_STAGES": "1",  // print each startup step, for the loading screen
         ]
         process.standardInput = lifeline
         process.standardOutput = out
@@ -100,10 +102,10 @@ func portIsTaken(_ port: Int) -> Bool {
     }
 }
 
-final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
-    let status = NSTextField(labelWithString: "Starting PokerLab…")
+    let splash = Splash(frame: .zero)
     var server: Server?
     var browserServer: Server?
     var quitting = false
@@ -126,6 +128,14 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         NSApp.mainMenu = makeMenu()
         makeWindow()
         start(attempt: 0)
+        #if TEST_HOOK
+        after(0.9) { self.picture("splash.png") }
+        // "again" in the data folder presses Try Again once the problem is shown.
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            let f = dataDir.appendingPathComponent("again")
+            if FileManager.default.fileExists(atPath: f.path) { try? FileManager.default.removeItem(at: f); self.splash.press(0) }
+        }
+        #endif
     }
 
     // MARK: starting
@@ -134,6 +144,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         if quitting { return }
         // After a crash the old server needs a moment to notice and go away.
         if portIsTaken(port) {
+            if attempt == 1 { splash.say("Waiting for the last session to close") }
             if attempt < 60 { return after(0.25) { self.start(attempt: attempt + 1) } }
             return fail("Another program is using port \(port).", "Quit it (or restart the Mac), then open \(appName) again.")
         }
@@ -144,6 +155,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             let s = try Server(port: port, log: "server")
             s.onExit = { [weak self] in self?.serverStopped() }
             server = s
+            splash.reset()
             waitUntilReady(s, until: Date() + 60)
         } catch {
             fail("PokerLab could not be started.", error.localizedDescription)
@@ -151,17 +163,20 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     }
 
     func waitUntilReady(_ s: Server, until deadline: Date) {
+        let printed = (try? String(contentsOf: s.log, encoding: .utf8)) ?? ""
+        for stage in Stage.allCases { if let w = stage.word, printed.contains("stage \(w)\n") { splash.reached(stage) } }
         var request = URLRequest(url: site.appendingPathComponent("api/health"))
         request.timeoutInterval = 2
         URLSession.shared.dataTask(with: request) { _, response, _ in
             DispatchQueue.main.async {
                 guard s === self.server, s.process.isRunning, !self.quitting else { return }
                 if (response as? HTTPURLResponse)?.statusCode == 200 {
+                    self.splash.reached(.data)
                     self.web.load(URLRequest(url: site))
                 } else if Date() > deadline {
                     self.fail("PokerLab is taking too long to start.", "Details are in the log.")
                 } else {
-                    self.after(0.15) { self.waitUntilReady(s, until: deadline) }
+                    self.after(0.05) { self.waitUntilReady(s, until: deadline) }
                 }
             }
         }.resume()
@@ -170,24 +185,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func serverStopped() {
         if quitting { return }
         server = nil
-        web.isHidden = true
-        let a = alert("The PokerLab server stopped.", "Saved progress is safe; a hand in play is lost.")
-        a.addButton(withTitle: "Restart")
-        a.addButton(withTitle: "Show Log")
-        a.addButton(withTitle: "Quit")
-        switch a.runModal() {
-        case .alertFirstButtonReturn: start(attempt: 0)
-        case .alertSecondButtonReturn: showLogs(nil); NSApp.terminate(nil)
-        default: NSApp.terminate(nil)
-        }
+        fail("The PokerLab server stopped.", "Saved progress is safe; a hand in play is lost.")
     }
 
     func fail(_ title: String, _ text: String) {
-        let a = alert(title, text)
-        a.addButton(withTitle: "Quit")
-        a.addButton(withTitle: "Show Log")
-        if a.runModal() == .alertSecondButtonReturn { showLogs(nil) }
-        NSApp.terminate(nil)
+        web.isHidden = true
+        // A server that is still there would hold the port against the next one.
+        server?.stop()
+        server = nil
+        splash.problem(title, text, [
+            ("Try Again", { [weak self] in self?.splash.reset(); self?.start(attempt: 0) }),
+            ("Show Log", { [weak self] in self?.showLogs(nil) }),
+            ("Quit", { NSApp.terminate(nil) }),
+        ])
+        #if TEST_HOOK
+        after(0.5) { self.picture("problem.png") }
+        #endif
     }
 
     // MARK: quitting
@@ -213,6 +226,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
 
     func makeWindow() {
         let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "pokerlab")  // the page says "ready"
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -228,12 +242,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         window.backgroundColor = NSColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
         let content = window.contentView!
         web.frame = content.bounds
-        status.textColor = .secondaryLabelColor
-        status.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(status)
+        splash.frame = content.bounds
         content.addSubview(web)
-        status.centerXAnchor.constraint(equalTo: content.centerXAnchor).isActive = true
-        status.centerYAnchor.constraint(equalTo: content.centerYAnchor).isActive = true
+        content.addSubview(splash)
         window.center()
         window.setFrameAutosaveName("main")
         window.makeKeyAndOrderFront(nil)
@@ -243,9 +254,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func webView(_: WKWebView, didFinish _: WKNavigation!) {
         web.isHidden = false
         window.makeFirstResponder(web)  // so F, C, R and Space work at once
+        // In case the page never says it is ready.
+        after(3) { if !self.web.isHidden, self.server != nil { self.splash.finish() } }
         #if TEST_HOOK
         runTestScript()
         #endif
+    }
+
+    /// The page has drawn its first screen.
+    func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.body as? String == "ready", server != nil { web.isHidden = false; splash.finish() }
+    }
+
+    func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
+        // Not a failure: a link that was opened elsewhere, or a download.
+        if quitting || server == nil || (error as NSError).code == NSURLErrorCancelled || !web.isHidden { return }
+        fail("PokerLab could not open its page.", error.localizedDescription)
     }
 
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) { web.reload() }
@@ -372,6 +396,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f) }
 
     #if TEST_HOOK
+    /// The loading screen as it is now (the web view's own snapshot does not include it).
+    func picture(_ name: String) {
+        let size = splash.bounds.size
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let c = NSGraphicsContext(bitmapImageRep: rep), let layer = splash.layer else { return }
+        (layer.presentation() ?? layer).render(in: c.cgContext)
+        try? rep.representation(using: .png, properties: [:])?.write(to: dataDir.appendingPathComponent(name))
+    }
+
     // Only in builds made with TEST_HOOK=1: runs <data folder>/test.js in the page and
     // writes its result to test.out.
     func runTestScript() {

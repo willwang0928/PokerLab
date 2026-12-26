@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { legal } from "../test/fixtures";
-import { ActionBar } from "./ActionBar";
+import { ActionBar, betPresets } from "./ActionBar";
 
 function setup(overrides = {}, props = {}) {
   const onAction = vi.fn();
@@ -94,5 +94,28 @@ describe("ActionBar", () => {
     fireEvent.keyDown(window, { key: "c" });
     expect(screen.getByRole("button", { name: /Call 5/ })).toBeDisabled();
     expect(onAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("bet sizes", () => {
+  const values = (...args: Parameters<typeof betPresets>) => betPresets(...args).map((p) => [p.label, p.value]);
+
+  it("uses blinds and multiples of the raise before the flop, and the pot after it", () => {
+    expect(values(legal(), 15, 10, 10, true)).toEqual([["2.5 BB", 25], ["3 BB", 30], ["4 BB", 40]]);
+    expect(values(legal({ min_raise_to: 40, call_amount: 15 }), 35, 25, 10, true)).toEqual([["2.5×", 63], ["3×", 75], ["4×", 100]]);
+    expect(values(legal({ min_raise_to: 10, call_amount: 0 }), 60, 0, 10, false)).toEqual([["⅓ Pot", 20], ["½ Pot", 30], ["¾ Pot", 45], ["Pot", 60]]);
+  });
+
+  it("leaves out sizes a short stack cannot make", () => {
+    expect(values(legal({ min_raise_to: 20, max_raise_to: 30 }), 15, 10, 10, true)).toEqual([["2.5 BB", 25]]);
+  });
+
+  it("picks a size with the number keys and shows what it is", () => {
+    setup({}, { preflop: true });
+    fireEvent.keyDown(window, { key: "3" });
+    expect(screen.getByRole("button", { name: /Raise to 30/ })).toBeInTheDocument();
+    expect(screen.getByTestId("bet-size")).toHaveTextContent("3.0 bb, 100% of the pot");
+    fireEvent.keyDown(window, { key: "9" }); // no such size
+    expect(screen.getByRole("button", { name: /Raise to 30/ })).toBeInTheDocument();
   });
 });

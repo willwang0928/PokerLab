@@ -8,6 +8,16 @@ Update it with every milestone, so work can resume after an interrupted session.
 - No `Co-Authored-By: Claude` trailers and no "Generated with Claude Code" lines, in commits
   or pull requests (also set in `.claude/settings.json`).
 - Never rewrite published history or force-push without the user's approval.
+- Milestone pull requests may be merged once verified and green in CI (approved 2026-12-26).
+  Ask first for destructive changes, irreversible migrations (including a database schema
+  that older versions cannot open) and major architectural changes.
+
+## Priorities (2026-12-26)
+- Texas Hold'em is the flagship. Presentation and stronger, measured opponents come first,
+  then persistent player modelling and coaching.
+- Keep the Kuhn mode and the CFR module, but add no further variants (Leduc included) or
+  large solvers until the user says the core game is strong enough.
+- A stronger opponent is one that measures stronger in the Simulation Lab.
 
 ## Standing rules
 - Azure deployment is paused. Buy nothing.

@@ -9,6 +9,9 @@ makes it also serve the built frontend (the Docker image does).
 ``POKERLAB_EXIT_WITH_STDIN=1`` ties the server to the program that started it: when its
 standard input closes, it shuts down as on SIGTERM. The Mac app (``macos/``) holds the
 other end, so no server is left behind even if the app is force-quit.
+
+``POKERLAB_STAGES=1`` prints a line as each startup step finishes (``stage engine``), which
+the Mac app's loading screen shows. The steps themselves are the same without it.
 """
 
 import os
@@ -16,6 +19,11 @@ import signal
 import threading
 
 import uvicorn
+
+
+def _stage(name: str) -> None:
+    if os.getenv("POKERLAB_STAGES") == "1":
+        print(f"stage {name}", flush=True)
 
 
 def _stop_when_stdin_closes() -> None:
@@ -30,6 +38,13 @@ def _stop_when_stdin_closes() -> None:
 def main() -> None:
     if os.getenv("POKERLAB_EXIT_WITH_STDIN") == "1":
         threading.Thread(target=_stop_when_stdin_closes, daemon=True).start()
+    _stage("python")
+    from . import equity  # noqa: F401  (builds the hand-ranking tables, the longest step)
+
+    _stage("engine")
+    from .api import app  # noqa: F401
+
+    _stage("app")
     uvicorn.run(
         "pokerlab.api.app:app",
         host=os.getenv("POKERLAB_HOST", "127.0.0.1"),

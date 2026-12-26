@@ -22,21 +22,18 @@ with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Next, in this order
 
-1. **Leduc poker.** Six cards, two betting rounds, a public card, several hundred
-   information sets. The solvers work on any `Game` in `cfr/tree.py`; this needs the rules, a check of
-   the tree size and of the known game value (published as about -0.0856 for the first player; to be confirmed), and probably
-   speed work, as the tree is over a hundred times larger. Done when CFR+ and the linear program
-   agree.
-2. **Bayesian opponent modelling, on Kuhn and then Leduc.** Put a prior on the opponent's
-   information-set frequencies, update it from the decision log, and play a response that limits
-   how exploitable it becomes. The truth is known here, so it can be tested properly: fit on the
-   training split, score on the evaluation split, and compare with equilibrium play.
-3. **Reinforcement learning on the same games.** Tabular methods first, then a small network
-   (neural fictitious self-play or Deep CFR), always scored by exact exploitability. Needs a
-   decision about adding a library such as PyTorch, which is large for this Mac.
-4. **Stronger Hold'em agents.** Start with a restricted game (push or fold with short stacks),
-   where card abstraction and equilibrium can be checked. Then abstraction and depth-limited
-   search. A full Hold'em solution is not a goal.
+Priorities set by the user on 2026-12-26: Hold'em first.
+
+1. **Startup and presentation.** Loading screen, main menu, match statistics, bet sizes. Done;
+   see the changelog.
+2. **Stronger Hold'em opponents.** Benchmark, find weaknesses, improve, and confirm on fresh
+   seeds in the Lab. In progress on its own branch.
+3. **Persistent, personal learning.** Carry the opponent's model of the player across sessions
+   (Bayesian, from the decision log's training split, checked on the evaluation split), and
+   coaching that says which recommendations are exact and which are estimates.
+4. **Later, once the core game is strong:** Leduc poker (the solvers work on any `Game` in
+   `cfr/tree.py`), other formats, advanced solvers, reinforcement learning scored by exact
+   exploitability where that exists.
 
 ## Pending and paused
 

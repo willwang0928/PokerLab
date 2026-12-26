@@ -8,17 +8,38 @@ interface Props {
   pot: number;
   currentBet: number;
   bigBlind: number;
+  preflop?: boolean;
   disabled: boolean;
   onAction: (action: ActionType, amount?: number) => void;
 }
 
-const PRESETS: { label: string; fraction: number }[] = [
+const POT_PRESETS = [
+  { label: "⅓ Pot", fraction: 1 / 3 },
   { label: "½ Pot", fraction: 0.5 },
   { label: "¾ Pot", fraction: 0.75 },
   { label: "Pot", fraction: 1 },
 ];
+/** Before the flop raises are sized from the blind or the raise in front, not from the pot. */
+const OPEN_PRESETS = [2.5, 3, 4];
+const RERAISE_PRESETS = [2.5, 3, 4];
 
-export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction }: Props) {
+export interface BetPreset {
+  label: string;
+  value: number;
+}
+
+/** The sizes offered between the smallest and largest bet; ones outside it are left out. */
+export function betPresets(legal: LegalView, pot: number, currentBet: number, bigBlind: number, preflop: boolean): BetPreset[] {
+  const { min_raise_to: min, max_raise_to: max } = legal;
+  const all = preflop
+    ? currentBet <= bigBlind
+      ? OPEN_PRESETS.map((k) => ({ label: `${k} BB`, value: Math.round(k * bigBlind) }))
+      : RERAISE_PRESETS.map((k) => ({ label: `${k}×`, value: Math.round(k * currentBet) }))
+    : POT_PRESETS.map((p) => ({ label: p.label, value: potSizedRaiseTo(legal, pot, currentBet, p.fraction) }));
+  return all.filter((p, i) => p.value > min && p.value < max && all.findIndex((q) => q.value === p.value) === i);
+}
+
+export function ActionBar({ legal, pot, currentBet, bigBlind, preflop = false, disabled, onAction }: Props) {
   const { min_raise_to: min, max_raise_to: max } = legal;
   const [amount, setAmount] = useState(min);
   const [draft, setDraft] = useState(String(min));
@@ -43,10 +64,14 @@ export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction
   const isAllIn = legal.raise_is_all_in && amount === max;
   const fill = max > min ? ((amount - min) / (max - min)) * 100 : 100;
   const presets = useMemo(
-    () =>
-      PRESETS.map((p) => ({ ...p, value: potSizedRaiseTo(legal, pot, currentBet, p.fraction) })),
-    [legal, pot, currentBet],
+    () => betPresets(legal, pot, currentBet, bigBlind, preflop),
+    [legal, pot, currentBet, bigBlind, preflop],
   );
+
+  // Number keys pick a size, from the smallest to all-in.
+  const sizes = [min, ...presets.map((p) => p.value), max];
+  // What the chosen amount adds, against the pot after calling: how bets are usually read.
+  const potShare = (amount - currentBet) / (pot + legal.call_amount);
 
   const doRaise = () => {
     if (isAllIn) onAction("all_in");
@@ -61,6 +86,7 @@ export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction
       if (k === "f" && legal.can_fold) onAction("fold");
       else if (k === "c") doPassive();
       else if (k === "r" && legal.can_raise) doRaise();
+      else if (legal.can_raise && /^[1-9]$/.test(k) && sizes[Number(k) - 1] !== undefined) setBoth(sizes[Number(k) - 1]);
       else return;
       e.preventDefault();
     };
@@ -83,8 +109,8 @@ export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction
                 key={p.label}
                 label={p.label}
                 onClick={() => setBoth(p.value)}
-                disabled={disabled || p.value === min || p.value === max}
-                active={amount === p.value && p.value !== min && p.value !== max}
+                disabled={disabled}
+                active={amount === p.value}
               />
             ))}
             <Preset
@@ -106,6 +132,7 @@ export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction
               onChange={(e) => setBoth(Number(e.target.value))}
               disabled={disabled}
               aria-label="Raise amount"
+              aria-valuetext={`${formatChips(amount)}, ${Math.round(potShare * 100)}% of the pot`}
               style={{ ["--fill" as string]: `${fill}%` }}
             />
             <input
@@ -129,6 +156,15 @@ export function ActionBar({ legal, pot, currentBet, bigBlind, disabled, onAction
             <Nudge label="+" title={`+${bigBlind}`} onClick={() => setBoth(amount + bigBlind)} disabled={disabled || amount >= max} />
           </div>
         </div>
+      )}
+
+      {legal.can_raise && (
+        <p className="-mt-1 hidden justify-between text-[11px] tabular-nums text-slate-400 sm:flex" data-testid="bet-size">
+          <span>
+            {(amount / bigBlind).toFixed(1)} bb, {Math.round(potShare * 100)}% of the pot
+          </span>
+          <span aria-hidden>Keys 1 to {sizes.length} pick a size</span>
+        </p>
       )}
 
       <div className="flex gap-2 sm:gap-2.5">

@@ -58,6 +58,10 @@ To uninstall, delete the app; to delete the progress too, delete the folders abo
 * The server holds one end of a pipe whose other end the app holds
   (`POKERLAB_EXIT_WITH_STDIN`). When the app ends in any way, even force-quit, the server
   sees the pipe close and shuts down.
-* If the server crashes, the app offers to restart it.
+* The loading screen ([`macos/Splash.swift`](../macos/Splash.swift)) is drawn by the app itself.
+  Its bar moves only when a startup step has finished: the server prints each one
+  (`POKERLAB_STAGES`), and the page says when it has drawn. Nothing waits for the animation.
+  A startup problem is shown there, with **Try Again** and **Show Log**.
+* If the server crashes, the same screen offers to start it again.
 * The app is signed for local use only ("ad hoc"). It opens normally on the Mac that built it;
   sending it to others would need an Apple developer account, or they build it themselves.

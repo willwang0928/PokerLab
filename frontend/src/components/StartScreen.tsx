@@ -1,14 +1,8 @@
 import { useState } from "react";
 import type { Difficulty, GameConfig } from "../types";
+import { BLINDS, STACKS } from "../lib/table";
 import { Modal } from "./Modal";
 import { SuitIcon } from "./SuitIcon";
-
-const STACKS = [500, 1000, 2000, 5000];
-const BLINDS: [number, number][] = [
-  [5, 10],
-  [10, 20],
-  [25, 50],
-];
 
 export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
   beginner: "Beginner",
@@ -29,12 +23,11 @@ interface Props {
   error: string | null;
   onStart: (config: GameConfig) => void;
   onCancel?: () => void;
-  /** Switch to training mode instead of starting a game. */
-  onTrain?: () => void;
-  onKuhn?: () => void;
+  /** What cancelling goes back to, if not a game in progress. */
+  cancelLabel?: string;
 }
 
-export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain, onKuhn }: Props) {
+export function StartScreen({ initial, busy, error, onStart, onCancel, cancelLabel }: Props) {
   const [name, setName] = useState(initial.player_name);
   const [stack, setStack] = useState(initial.starting_stack);
   const [blinds, setBlinds] = useState<[number, number]>([initial.small_blind, initial.big_blind]);
@@ -71,7 +64,7 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain, 
             ))}
           </div>
           <h1 id="start-title" className="font-display text-[32px] font-bold leading-tight text-amber-50">
-            PokerLab
+            Set the table
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
             Heads-up No-Limit Texas Hold'em against a computer opponent. Virtual chips only.
@@ -156,7 +149,7 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain, 
           data-autofocus
           className="btn-gold rounded-xl py-3 text-base font-bold transition active:scale-[0.98] disabled:opacity-50"
         >
-          {busy ? "Shuffling…" : onCancel ? "Start new game" : "Take a seat"}
+          {busy ? "Shuffling…" : onCancel && !cancelLabel ? "Start new game" : "Take a seat"}
         </button>
         {onCancel && (
           <button
@@ -164,25 +157,7 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, onTrain, 
             onClick={onCancel}
             className="-mt-2 rounded-xl py-2 text-sm font-semibold text-slate-400 hover:text-slate-200"
           >
-            Back to current game
-          </button>
-        )}
-        {onTrain && (
-          <button
-            type="button"
-            onClick={onTrain}
-            className="-mt-2 rounded-xl py-2 text-sm font-semibold text-amber-200/90 hover:text-amber-100"
-          >
-            Practise decisions in training mode
-          </button>
-        )}
-        {onKuhn && (
-          <button
-            type="button"
-            onClick={onKuhn}
-            className="-mt-2 rounded-xl py-2 text-sm font-semibold text-amber-200/90 hover:text-amber-100"
-          >
-            Play Kuhn poker against trained agents
+            {cancelLabel ?? "Back to current game"}
           </button>
         )}
       </form>
