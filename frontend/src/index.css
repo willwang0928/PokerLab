@@ -342,3 +342,31 @@ input[type="range"].bet-slider:disabled {
     0 0 18px 3px rgba(240, 201, 106, 0.55),
     0 10px 20px -6px rgba(0, 0, 0, 0.6);
 }
+
+/* ---------- main menu ---------- */
+/* The loading screen of the Mac app (macos/Splash.swift) uses the same colours. */
+.menu {
+  background:
+    radial-gradient(900px 520px at 50% -6%, #1a2430 0%, transparent 65%),
+    radial-gradient(1000px 520px at 50% 112%, var(--felt-lo) 0%, transparent 65%),
+    var(--color-ink);
+}
+.menu-mark {
+  background: linear-gradient(135deg, #34d399 0%, #059669 50%, #134e4a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 0 0 1px rgba(255, 255, 255, 0.15),
+    0 14px 30px -8px rgba(0, 0, 0, 0.8),
+    0 0 60px 6px rgba(240, 201, 106, 0.16);
+}
+.menu-card {
+  transform-origin: 50% 118%;
+}
+.menu-place {
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.menu-place:hover {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(240, 201, 106, 0.35);
+}

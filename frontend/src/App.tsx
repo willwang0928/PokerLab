@@ -28,6 +28,10 @@ import { canTravel, durationScale, type MotionPrefs, MotionPrefsContext, revealL
 import { restoreFocus, shortcutBlocked } from "./lib/keys";
 import { sound } from "./lib/sound";
 import { ApiError, coachApi } from "./lib/api";
+import { loadConfig, saveConfig } from "./lib/table";
+import { type SessionTally, tally } from "./lib/session";
+import { MainMenu } from "./components/MainMenu";
+import { SessionPanel } from "./components/SessionPanel";
 import { useProgressStore } from "./hooks/useProgressStore";
 import { useLeakReport } from "./hooks/useLeakReport";
 import { recordAnswer, recordHandReview } from "./lib/skills";
@@ -45,23 +49,15 @@ const MODE_LABEL: Record<Mode, string> = {
 };
 const COACH_DETAIL_KEY = "pokerlab.coach.detailed";
 
-const DEFAULT_CONFIG: GameConfig = {
-  player_name: "You",
-  starting_stack: 1000,
-  small_blind: 5,
-  big_blind: 10,
-  difficulty: "intermediate",
-  adaptive: true,
-};
-
 export default function App() {
   const [settings, updateSettings] = useSettings();
   const reducedMotion = Boolean(useReducedMotion());
-  const [showSetup, setShowSetup] = useState(true);
+  const [showMenu, setShowMenu] = useState(true);
+  const [showSetup, setShowSetup] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [mode, setMode] = useState<Mode>("play");
   // No automatic dealing while a dialog covers the table or another tab is open.
-  const game = usePokerGame(settings, showSetup || gameOver || mode !== "play");
+  const game = usePokerGame(settings, showMenu || showSetup || gameOver || mode !== "play");
   const motionPrefs = useMemo<MotionPrefs>(
     () => ({ scale: SPEED_SCALE[settings.speed], reduced: reducedMotion }),
     [settings.speed, reducedMotion],
@@ -73,17 +69,20 @@ export default function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.tableTheme = settings.theme;
   }, [settings.theme]);
-  const [config, setConfig] = useState<GameConfig>(DEFAULT_CONFIG);
+  const [config, setConfig] = useState<GameConfig>(loadConfig);
 
   const start = async (c: GameConfig) => {
     setConfig(c);
+    saveConfig(c);
     setShowSetup(false);
+    setShowMenu(false);
+    setMode("play");
     await game.newGame(c);
   };
 
-  // If the very first request fails, return to the setup screen to show the error.
+  // If the very first request fails, return to the menu to show the error.
   useEffect(() => {
-    if (game.error && !state) setShowSetup(true);
+    if (game.error && !state) setShowMenu(true);
   }, [game.error, state]);
 
   // A "table refreshed" notice clears itself; real problems stay until handled.
@@ -209,6 +208,12 @@ export default function App() {
     }
   };
 
+  // The running result of this match, for the table and the end of the match.
+  const [session, setSession] = useState<SessionTally | null>(null);
+  useEffect(() => {
+    if (!game.animating) setSession((t) => tally(t, state));
+  }, [state, game.animating]);
+
   const busy = game.animating || game.pending;
   const humanTurn = Boolean(state?.legal) && !busy;
   const matchEnded = state?.status === "game_over" && !busy;
@@ -225,9 +230,17 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
     <MotionPrefsContext value={motionPrefs}>
-    <div className="flex min-h-screen flex-col">
+    {/* Out of reach while the menu covers it. */}
+    <div className="flex min-h-screen flex-col" inert={showMenu}>
+      {!showMenu && <h1 className="sr-only">PokerLab</h1>}
       <header className="flex flex-wrap items-center gap-2 px-4 py-3 sm:justify-between sm:gap-3 sm:px-6">
-        <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setShowMenu(true)}
+          className="flex items-center gap-3 rounded-xl text-left"
+          aria-label="Main menu"
+          title="Main menu"
+        >
           <div
             className="grid h-9 w-9 place-items-center rounded-[11px] bg-gradient-to-br from-emerald-400 via-emerald-600 to-teal-900 text-white shadow-lg ring-1 ring-white/15"
             style={{ boxShadow: "inset 0 1px 0 rgba(255,255,255,.3), 0 6px 16px -6px rgba(16,185,129,.6)" }}
@@ -236,12 +249,12 @@ export default function App() {
             <SuitIcon suit="s" className="h-[18px] w-[18px] drop-shadow" />
           </div>
           <div className="sr-only leading-tight min-[420px]:not-sr-only min-[420px]:block">
-            <h1 className="font-display text-[19px] font-bold tracking-wide text-amber-50">PokerLab</h1>
+            <div className="font-display text-[19px] font-bold tracking-wide text-amber-50">PokerLab</div>
             <div className="hidden text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400 sm:block">
               {mode === "kuhn" ? "Kuhn poker" : "Heads-up No-Limit Hold'em"}
             </div>
           </div>
-        </div>
+        </button>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:contents sm:gap-2.5">
           <div className="surface flex rounded-xl p-0.5 max-sm:ml-auto" role="tablist" aria-label="Mode">
             {(["play", "train", "history", "progress", "stats", "lab", "kuhn"] as const).map((m) => (
@@ -421,12 +434,13 @@ export default function App() {
                 humanTurn={humanTurn}
               />
               <div className="w-full max-w-[780px]">
-                {mode !== "play" ? null : state.legal && state.status === "in_hand" && !game.animating ? (
+                {mode !== "play" || showMenu ? null : state.legal && state.status === "in_hand" && !game.animating ? (
                   <ActionBar
                     legal={state.legal}
                     pot={state.pot}
                     currentBet={state.current_bet}
                     bigBlind={state.config.big_blind}
+                    preflop={state.street === "preflop"}
                     disabled={busy}
                     onAction={(a, amt) => void game.act(a, amt)}
                   />
@@ -464,6 +478,7 @@ export default function App() {
               onToggleDetailed={toggleDetailed}
               onPractice={(d) => void practise(d)}
             />
+            <SessionPanel session={session} />
             <TendenciesPanel state={state} />
             <HandLog lines={state.log} />
           </aside>
@@ -485,7 +500,7 @@ export default function App() {
       )}
 
       <AnimatePresence>
-        {showSetup && mode === "play" && (
+        {showSetup && (
           <StartScreen
             key="setup"
             initial={config}
@@ -493,21 +508,46 @@ export default function App() {
             error={state ? null : (game.error?.message ?? null)}
             onStart={(c) => void start(c)}
             // There is nothing to go back to once the server has lost the game.
-            onCancel={state && game.error?.kind !== "expired" ? () => setShowSetup(false) : undefined}
-            onTrain={() => setMode("train")}
-            onKuhn={() => setMode("kuhn")}
+            onCancel={showMenu || (state && game.error?.kind !== "expired") ? () => setShowSetup(false) : undefined}
+            cancelLabel={showMenu ? "Back to the menu" : undefined}
           />
         )}
-        {gameOver && !showSetup && state && mode === "play" && (
+        {gameOver && !showSetup && !showMenu && state && mode === "play" && (
           <GameOverModal
             key="over"
             state={state}
+            session={session}
             onPlayAgain={() => void start(config)}
             onChangeSettings={() => setShowSetup(true)}
+            onMenu={() => setShowMenu(true)}
           />
         )}
       </AnimatePresence>
     </div>
+    <AnimatePresence>
+      {showMenu && (
+        <MainMenu
+          key="menu"
+          config={config}
+          busy={game.pending}
+          error={state ? null : (game.error?.message ?? null)}
+          session={session}
+          playing={Boolean(state && state.status !== "game_over" && game.error?.kind !== "expired")}
+          onPlay={() => void start(config)}
+          onResume={() => {
+            setMode("play");
+            setShowMenu(false);
+          }}
+          onSetup={() => setShowSetup(true)}
+          onGo={(to) => {
+            setPractice(null);
+            setStartPlan(null);
+            setMode(to);
+            setShowMenu(false);
+          }}
+        />
+      )}
+    </AnimatePresence>
     </MotionPrefsContext>
     </MotionConfig>
   );

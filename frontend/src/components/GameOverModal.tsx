@@ -1,14 +1,18 @@
 import type { GameState } from "../types";
+import { type SessionTally, summarize } from "../lib/session";
 import { Modal } from "./Modal";
+import { ResultLine, SessionFigures } from "./SessionPanel";
 import { SuitIcon } from "./SuitIcon";
 
 interface Props {
   state: GameState;
+  session?: SessionTally | null;
   onPlayAgain: () => void;
   onChangeSettings: () => void;
+  onMenu?: () => void;
 }
 
-export function GameOverModal({ state, onPlayAgain, onChangeSettings }: Props) {
+export function GameOverModal({ state, session, onPlayAgain, onChangeSettings, onMenu }: Props) {
   const winner = state.winner !== null ? state.players[state.winner] : null;
   const humanWon = Boolean(winner?.is_human);
   return (
@@ -39,6 +43,12 @@ export function GameOverModal({ state, onPlayAgain, onChangeSettings }: Props) {
             ? `You took every chip in ${state.hand_number} hands.`
             : `You were busted after ${state.hand_number} hands. Shuffle up and try again.`}
         </p>
+        {session && session.hands.length > 0 && (
+          <div className="w-full rounded-2xl bg-black/25 p-4 ring-1 ring-white/[0.06]">
+            <ResultLine line={summarize(session).line} className="mb-3" />
+            <SessionFigures session={session} />
+          </div>
+        )}
         <div className="flex w-full flex-col gap-2 pt-2 sm:flex-row">
           <button
             type="button"
@@ -56,6 +66,11 @@ export function GameOverModal({ state, onPlayAgain, onChangeSettings }: Props) {
             Change settings
           </button>
         </div>
+        {onMenu && (
+          <button type="button" onClick={onMenu} className="rounded-xl py-1 text-sm font-semibold text-slate-400 hover:text-slate-200">
+            Main menu
+          </button>
+        )}
       </div>
     </Modal>
   );

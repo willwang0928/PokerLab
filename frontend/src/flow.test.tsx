@@ -423,7 +423,7 @@ describe("personalised learning", () => {
       throw new Error(`unexpected ${url}`);
     });
     const { unmount } = render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: /training mode/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Training/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Call 50" }));
     await screen.findByTestId("training-feedback");
     const { active } = JSON.parse(localStorage.getItem("pokerlab.profiles.v1")!);
@@ -436,7 +436,7 @@ describe("personalised learning", () => {
     unmount();
 
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: /training mode/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Training/ }));
     await userEvent.click(screen.getByRole("tab", { name: "Progress" }));
     expect(await screen.findByTestId("dashboard-reviews")).toHaveTextContent(/Pot odds/);
     expect(screen.getByTestId("dashboard-history")).toHaveTextContent(/Likely mistake/);
@@ -505,7 +505,7 @@ describe("leak workflow (v0.4.4)", () => {
       throw new Error(`unexpected ${url}`);
     });
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: /training mode/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Training/ }));
     await userEvent.click(screen.getByRole("tab", { name: "Progress" }));
 
     // 1. The leak, with its evidence.
@@ -539,15 +539,66 @@ describe("leak workflow (v0.4.4)", () => {
 });
 
 describe("Kuhn poker", () => {
-  it("can be opened from the start screen, which covers the tabs", async () => {
+  it("can be opened from the main menu", async () => {
     mockFetch((url) => {
       if (url.endsWith("/api/kuhn/info")) return new Response(JSON.stringify({ detail: "Not now" }), { status: 503 });
       throw new Error(`unexpected ${url}`);
     });
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Play Kuhn poker against trained agents" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Kuhn poker/ }));
     expect(await screen.findByText("Not now")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Kuhn", selected: true })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Take a seat" })).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("main-menu")).toBeNull());
+  });
+});
+
+describe("main menu", () => {
+  const server = () =>
+    mockFetch((url) => {
+      const dealt = gameState();
+      if (url.endsWith("/api/sessions")) return { state: waiting({ ...dealt, hand_number: 0 }), steps: [] };
+      if (url.endsWith("/hands")) return { state: dealt, steps: [] };
+      throw new Error(`unexpected ${url}`);
+    });
+
+  it("remembers the table settings for the next launch", async () => {
+    server();
+    const { unmount } = render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: /^Change opponent/ }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Advanced" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "2,000" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Take a seat" }));
+    await screen.findByRole("button", { name: /Call 5/ });
+    unmount();
+    const fetchMock = server();
+    render(<App />);
+    expect(screen.getByText("Advanced opponent, 2,000 chips, blinds 5/10")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    await screen.findByRole("button", { name: /Call 5/ });
+    const created = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith("/api/sessions") && init?.method === "POST");
+    expect(JSON.parse(String(created![1]!.body))).toMatchObject({ difficulty: "advanced", starting_stack: 2000 });
+  });
+
+  it("can be opened during a hand, blocks the table's keys, and goes back to the same hand", async () => {
+    const fetchMock = server();
+    await startGame();
+    await screen.findByRole("button", { name: /Call 5/ });
+    await userEvent.click(screen.getByRole("button", { name: "Main menu" }));
+    await screen.findByTestId("main-menu");
+    await userEvent.keyboard("f");
+    expect(calls(fetchMock, "/actions")).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: /^Return to the table/ }));
+    expect(await screen.findByRole("button", { name: /Call 5/ })).toBeInTheDocument();
+    expect(calls(fetchMock, "/api/sessions")).toBe(1);
+  });
+
+  it("shows why a match could not start, and lets the player try again", async () => {
+    mockFetch(() => new Error("offline"));
+    await startGame();
+    expect(await within(await screen.findByTestId("main-menu")).findByRole("alert")).toHaveTextContent("Cannot reach the PokerLab server");
+    server();
+    await userEvent.click(await screen.findByRole("button", { name: "Take a seat" }));
+    expect(await screen.findByRole("button", { name: /Call 5/ })).toBeInTheDocument();
   });
 });

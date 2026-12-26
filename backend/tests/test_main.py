@@ -40,12 +40,18 @@ def _start(tmp_path, **extra):
 
 
 def test_stops_cleanly_when_its_parent_goes_away(tmp_path):
-    p = _start(tmp_path, POKERLAB_EXIT_WITH_STDIN="1", POKERLAB_ACCESS_LOG="0")
+    p = _start(tmp_path, POKERLAB_EXIT_WITH_STDIN="1", POKERLAB_ACCESS_LOG="0", POKERLAB_STAGES="1")
     p.stdin.close()  # what the server sees when the app quits, crashes or is killed
     p.wait(timeout=15)
     out = p.stdout.read().decode()
     assert "Application shutdown complete" in out
     assert "/api/health" not in out  # no access log
+    # The steps the Mac app's loading screen waits for, in order.
+    assert [x for x in out.splitlines() if x.startswith("stage ")] == [
+        "stage python",
+        "stage engine",
+        "stage app",
+    ]
 
 
 def test_a_closed_stdin_means_nothing_by_default(tmp_path):
@@ -57,3 +63,4 @@ def test_a_closed_stdin_means_nothing_by_default(tmp_path):
     finally:
         p.terminate()
         p.wait(timeout=15)
+    assert b"stage" not in p.stdout.read()

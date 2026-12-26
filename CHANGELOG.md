@@ -5,6 +5,12 @@ have changed the numbers or behaviour.
 
 ## 0.5.0 — AI Simulation Lab and public hosting (not yet released)
 
+**Startup and presentation**
+- The Mac app opens with a loading screen whose bar follows the real startup steps, then fades into the game. Startup problems appear there with **Try Again**, instead of in an alert.
+- A main menu: sit down at once with your last table settings (now remembered), return to a match in progress, or open any other part of PokerLab. The logo opens it at any time.
+- **This match** beside the table: result so far, hands and showdowns won, biggest pot. Also shown when a match ends.
+- Bet sizes follow the street: blinds or multiples of the raise before the flop, shares of the pot after it. The size is shown in big blinds and as a share of the pot, and the number keys pick one.
+
 **Decision data** ([`docs/decision-data.md`](docs/decision-data.md))
 - Every decision is saved as it is made, with what the player could see and the legal options, including in hands that are never finished. Saved hands from before are added when the database is first opened (schema 3; older versions cannot open it afterwards).
 - Training and evaluation data are separated by session; results are kept apart from decisions. Export from Progress or the command line.

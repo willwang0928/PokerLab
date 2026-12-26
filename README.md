@@ -60,7 +60,7 @@ Settings are optional ([`.env.example`](.env.example)). Progress is saved in
 
 ## How to play
 
-1. On the start screen choose the stack, blinds and opponent, then **Take a seat**.
+1. **Take a seat** on the main menu, or first choose the opponent, stack and blinds.
    Beginner calls too much; Intermediate weighs its odds; Advanced also sizes its bets.
 2. You and the opponent each get two private cards. Five shared cards follow: three (the
    flop), one (the turn), one (the river), with a round of betting before the flop and

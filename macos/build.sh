@@ -47,7 +47,7 @@ find "$res/python" -name __pycache__ -type d -prune -exec rm -rf {} +
 "$PY" -m compileall -q --invalidation-mode unchecked-hash "$res/python"
 
 echo "Compiling the launcher ..."
-swiftc -O ${TEST_HOOK:+-D TEST_HOOK} -target "$(uname -m)-apple-macosx13.0" -o "$new/Contents/MacOS/$NAME" macos/main.swift
+swiftc -O ${TEST_HOOK:+-D TEST_HOOK} -target "$(uname -m)-apple-macosx13.0" -o "$new/Contents/MacOS/$NAME" macos/main.swift macos/Splash.swift
 strip -x "$new/Contents/MacOS/$NAME"
 cp macos/AppIcon.icns "$res/"
 version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' backend/pokerlab/__init__.py)
