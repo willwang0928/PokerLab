@@ -26,6 +26,10 @@ Commands::
     python -m pokerlab.backup restore FILE [--db PATH]
     python -m pokerlab.backup loop    [--db PATH] [--dir DIR] [--keep N] [--every SECONDS]
     python -m pokerlab.backup list    [--dir DIR]
+    python -m pokerlab.backup fresh   [--dir DIR] [--max-age SECONDS]
+
+``fresh`` succeeds only if the newest backup is at most ``--max-age`` seconds old (26 h by
+default): the backup container's health check, so a backup job that keeps failing shows.
 
 Defaults: ``--db`` is the server's database (``POKERLAB_DB`` or
 ``POKERLAB_DATA_DIR/pokerlab.sqlite3``), ``--dir`` is ``POKERLAB_BACKUP_DIR`` (or
@@ -54,6 +58,8 @@ PREFIX = "pokerlab-"
 SUFFIX = ".sqlite3.gz"
 TABLES = ("profiles", "answers", "decisions", "hands")
 DEFAULT_KEEP = 14
+RETRY = 300.0  # seconds before trying again after a failed or impossible backup
+MAX_AGE = 26 * 3600.0
 
 
 class BackupError(RuntimeError):
@@ -196,18 +202,28 @@ def prune(dest: str | Path, keep: int) -> list[Path]:
     return old
 
 
+def age(dest: str | Path) -> float | None:
+    """Seconds since the newest backup was written, or ``None`` if there is none."""
+    files = backups(dest)
+    return time.time() - files[-1].stat().st_mtime if files else None
+
+
 def loop(db_path: str | None, dest: str | Path | None, keep: int, every: float) -> None:
-    """Back up now and then every ``every`` seconds (the Compose backup service)."""
+    """Back up now and then every ``every`` seconds (the Compose backup service). After a
+    failure, or while there is no database yet (a new server), try again after
+    :data:`RETRY` seconds rather than leaving a whole period without a backup."""
     while True:
+        wait = min(every, RETRY)
         try:
             if Path(db_path or default_path()).is_file():
                 r = create(db_path, dest, keep)
                 log.info("backup %s (%d bytes) %s", Path(r["file"]).name, r["bytes"], r["counts"])
+                wait = every
             else:
                 log.info("no database yet; nothing to back up")
         except Exception:  # keep running: the next attempt may succeed
             log.exception("backup failed")
-        time.sleep(every)
+        time.sleep(wait)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -216,18 +232,20 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m pokerlab.backup", description=__doc__.split("\n")[0]
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("create", "loop", "list", "restore", "verify"):
+    for name in ("create", "loop", "list", "restore", "verify", "fresh"):
         p = sub.add_parser(name)
         if name in ("restore", "verify"):
             p.add_argument("file")
         if name != "verify":
             p.add_argument("--db", default=None)
-        if name in ("create", "loop", "list"):
+        if name in ("create", "loop", "list", "fresh"):
             p.add_argument("--dir", default=None)
         if name in ("create", "loop"):
             p.add_argument("--keep", type=int, default=DEFAULT_KEEP)
         if name == "loop":
             p.add_argument("--every", type=float, default=24 * 3600)
+        if name == "fresh":
+            p.add_argument("--max-age", type=float, default=MAX_AGE)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "create":
@@ -244,6 +262,11 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "list":
             for p in backups(a.dir or default_dir(a.db)):
                 print(f"{p}  {p.stat().st_size} bytes")
+        elif a.cmd == "fresh":
+            old = age(a.dir or default_dir(a.db))
+            if old is None or old > a.max_age:
+                raise BackupError("no backup yet" if old is None else f"{old / 3600:.0f} h old")
+            print(f"ok  newest backup is {old / 3600:.1f} h old")
         else:
             loop(a.db, a.dir, a.keep, a.every)
     except BackupError as exc:

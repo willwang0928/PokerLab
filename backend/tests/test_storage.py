@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
 import pytest
@@ -284,3 +285,28 @@ def test_database_errors_after_startup_return_503(db_path, monkeypatch):
     assert r.status_code == 503
     assert c.get("/api/profile/records", headers=auth).status_code == 503
     assert c.post("/api/sessions", json={}).status_code == 201  # play is unaffected
+
+
+def test_the_database_stops_growing_at_its_size_limit(db_path, monkeypatch):
+    """POKERLAB_DB_MAX_MB: writes past the limit fail cleanly (503), nothing is lost or
+    half-written, reading and deleting still work, and the file stays under the limit."""
+    monkeypatch.setenv("POKERLAB_DB_MAX_MB", "1")
+    c = client_for(db_path)
+    auth, _ = new_profile(c)
+    statuses = []
+    for batch in range(40):
+        items = [answer(batch * 500 + i) for i in range(500)]
+        statuses.append(
+            c.post("/api/profile/records", json={"answers": items}, headers=auth).status_code
+        )
+        if statuses[-1] != 200:
+            break
+    assert statuses[-1] == 503 and statuses[0] == 200
+    stored = c.get("/api/profile", headers=auth).json()["counts"]["answers"]
+    assert stored == 500 * (len(statuses) - 1)  # the failed batch left nothing behind
+    assert os.path.getsize(db_path) <= 1024 * 1024
+    assert c.get("/api/health").json()["storage"] == "ok"
+    assert c.delete("/api/profile", headers=auth).status_code == 204
+    auth, _ = new_profile(c)  # the freed space is usable again
+    r = c.post("/api/profile/records", json={"answers": [answer(1)]}, headers=auth)
+    assert r.status_code == 200

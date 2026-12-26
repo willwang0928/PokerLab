@@ -35,3 +35,5 @@ backend/data/
 
 # Deployment settings (copied from deploy/public.env.example)
 deploy/*.env
+deploy/rclone.conf
+deploy/.state/

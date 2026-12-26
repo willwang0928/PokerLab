@@ -22,7 +22,9 @@
 		max_size 10MB
 	}
 
-	reverse_proxy app:8000
+	# Who may use the site: access/staging.caddy (a password; the default) or
+	# access/public.caddy (everyone). Any other value stops Caddy from starting.
+	import access/{$POKERLAB_ACCESS}.caddy
 
 	# No access log. If you add one, delete the client key header from it, which is a
 	# credential:

@@ -4,7 +4,9 @@ restoring them, pruned, and restored over a live-looking database without losing
 from __future__ import annotations
 
 import gzip
+import os
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -134,3 +136,35 @@ def test_the_command_line(db, tmp_path, capsys):
     assert B.main(["verify", file]) == 0 and "ok" in capsys.readouterr().out
     assert B.main(["list", "--dir", str(tmp_path / "bk")]) == 0
     assert B.main(["verify", str(tmp_path / "nope.sqlite3.gz")]) == 1
+
+
+def test_a_stale_or_missing_backup_fails_the_freshness_check(db, tmp_path, capsys):
+    path, *_ = db
+    bk = tmp_path / "bk"
+    assert B.main(["fresh", "--dir", str(bk)]) == 1 and "no backup yet" in capsys.readouterr().err
+    file = B.create(path, bk)["file"]
+    assert B.main(["fresh", "--dir", str(bk)]) == 0
+    old = time.time() - 30 * 3600
+    os.utime(file, (old, old))
+    assert B.main(["fresh", "--dir", str(bk)]) == 1 and "30 h old" in capsys.readouterr().err
+
+
+def test_the_loop_retries_soon_until_there_is_a_database(tmp_path, monkeypatch):
+    """On a new server the backup job can start before the database exists; it must not
+    wait a whole day for its first backup."""
+    path, waits = tmp_path / "pokerlab.sqlite3", []
+
+    class Stop(Exception):
+        pass
+
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 1:
+            S.ProgressStore(str(path)).close()
+        else:
+            raise Stop
+
+    monkeypatch.setattr(B.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        B.loop(str(path), tmp_path / "bk", keep=3, every=86400)
+    assert waits == [B.RETRY, 86400] and len(B.backups(tmp_path / "bk")) == 1

@@ -1,0 +1,41 @@
+# Password-protected: nobody without the user name and password reaches PokerLab.
+#
+# Why a cookie as well: the browser would normally repeat the password in the
+# Authorization header of every request, but PokerLab uses that header itself for a
+# player's profile key, so those requests would be refused. The password therefore buys a
+# cookie, and the cookie opens the rest. It holds a random 256-bit token (from
+# deploy/pokerlab.env), is unreadable to scripts and is sent only over HTTPS. A new
+# password comes with a new token, which signs everyone out.
+#
+# If the user, hash or token is missing, this file does not parse and Caddy does not
+# start: a mistake closes the site rather than opening it.
+
+vars staging_token {$POKERLAB_STAGING_COOKIE}
+
+# Open without a password: only the health check (version and on/off states), for
+# monitoring.
+@health {
+	method GET HEAD
+	path /api/health
+}
+@signedin header_regexp Cookie "(^|;\s*)pokerlab_staging={$POKERLAB_STAGING_COOKIE}(;|$)"
+
+header X-Robots-Tag "noindex, nofollow"
+
+handle @health {
+	reverse_proxy app:8000
+}
+handle @signedin {
+	reverse_proxy app:8000
+}
+handle {
+	# route: in this order, so that the cookie is only ever set after the password check.
+	route {
+		basic_auth bcrypt "PokerLab staging" {
+			{$POKERLAB_STAGING_USER} {$POKERLAB_STAGING_HASH}
+		}
+		header +Set-Cookie "pokerlab_staging={$POKERLAB_STAGING_COOKIE}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
+		request_header -Authorization
+		reverse_proxy app:8000
+	}
+}

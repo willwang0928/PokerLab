@@ -27,7 +27,7 @@ routes today, but a bookmarked or reloaded path should still open it); a missing
 * ``Cache-Control: no-store`` on API responses, which carry private game state.
 
 HTTPS-only headers (HSTS) are set by the reverse proxy, which knows the site is served
-over HTTPS (see ``deploy/Caddyfile``).
+over HTTPS (see ``deploy/caddy/Caddyfile``).
 """
 
 from __future__ import annotations

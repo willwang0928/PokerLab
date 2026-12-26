@@ -130,6 +130,15 @@ def default_path() -> str:
     return str(Path(os.getenv("POKERLAB_DATA_DIR", "data")) / "pokerlab.sqlite3")
 
 
+def max_bytes() -> int | None:
+    """``POKERLAB_DB_MAX_MB``: the largest size the database file may grow to (unset, empty
+    or 0: no limit). Per-profile quotas cannot bound the total, since anyone can create
+    profiles; this keeps a shared server's disk from filling up."""
+    raw = os.getenv("POKERLAB_DB_MAX_MB", "").strip()
+    mb = float(raw) if raw else 0.0
+    return int(mb * 1024 * 1024) if mb > 0 else None
+
+
 class ProgressStore:
     """Thread-safe access to the progress database (one connection, serialised)."""
 
@@ -160,6 +169,13 @@ class ProgressStore:
             db.execute("PRAGMA synchronous=FULL")
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA busy_timeout=5000")
+            limit = max_bytes()
+            if limit is not None:
+                # At the limit SQLite refuses writes that need new pages (reported as 503,
+                # and browsers keep the records and retry); reading still works. It never
+                # truncates a file that is already larger.
+                page = db.execute("PRAGMA page_size").fetchone()[0]
+                db.execute(f"PRAGMA max_page_count={max(1, limit // page)}")
             db.executescript(_SCHEMA)
             row = db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
             if row is None:
@@ -250,7 +266,8 @@ class ProgressStore:
                 db.execute("DELETE FROM profiles WHERE id = ?", (profile.id,))
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # SQLite may already have rolled back (disk full)
+                    db.execute("ROLLBACK")
                 raise
 
     def counts(self, profile: Profile) -> dict[str, int]:
@@ -301,7 +318,8 @@ class ProgressStore:
                 )
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # SQLite may already have rolled back (disk full)
+                    db.execute("ROLLBACK")
                 raise
         return added
 
@@ -366,7 +384,8 @@ class ProgressStore:
                 )
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # SQLite may already have rolled back (disk full)
+                    db.execute("ROLLBACK")
                 raise
         return added
 
@@ -420,7 +439,8 @@ class ProgressStore:
                 )
                 db.execute("COMMIT")
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # SQLite may already have rolled back (disk full)
+                    db.execute("ROLLBACK")
                 raise
 
     def focused_answers(self, profile: Profile, limit: int = 20_000) -> list[dict[str, Any]]:

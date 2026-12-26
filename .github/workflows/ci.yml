@@ -65,3 +65,22 @@ jobs:
           docker exec pokerlab python -m pokerlab.backup verify /nonexistent.gz && exit 1 || true
           docker logs pokerlab | tail -5
           docker rm -f pokerlab
+      # The real deployment, password gate included, through the same script a server uses.
+      - name: Deploy the password-protected stack
+        run: |
+          ./deploy/pokerlab.sh init localhost > "$RUNNER_TEMP/signin"
+          ./deploy/pokerlab.sh deploy
+          CURL_OPTS=-k ./deploy/smoke-test.sh https://localhost tester "$(awk '/password:/ {print $2}' "$RUNNER_TEMP/signin")"
+          POKERLAB_DISK_LIMIT=100 ./deploy/pokerlab.sh check
+      - name: Roll back
+        run: |
+          docker tag "pokerlab:$(git rev-parse --short=12 HEAD)" pokerlab:older
+          ./deploy/pokerlab.sh rollback older
+          test "$(docker inspect -f '{{.Config.Image}}' pokerlab-app-1)" = pokerlab:older
+          POKERLAB_DISK_LIMIT=100 ./deploy/pokerlab.sh check
+      - name: A wrong setting keeps the site closed
+        run: |
+          sed -i "s/^POKERLAB_STAGING_COOKIE=.*/POKERLAB_STAGING_COOKIE=/" deploy/pokerlab.env
+          docker compose --env-file deploy/pokerlab.env up -d --no-build caddy
+          sleep 5
+          ! curl -sk --max-time 5 https://localhost/

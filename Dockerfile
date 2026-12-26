@@ -14,7 +14,7 @@ ARG PYTHON_VERSION=3.13
 ARG NODE_VERSION=24
 
 # ---------------------------------------------------------------- frontend build
-FROM node:${NODE_VERSION}-bookworm-slim AS frontend
+FROM node:${NODE_VERSION}-trixie-slim AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -23,7 +23,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---------------------------------------------------------------- backend install
-FROM python:${PYTHON_VERSION}-slim-bookworm AS backend
+FROM python:${PYTHON_VERSION}-slim-trixie AS backend
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /venv
 # Exact versions the test suite ran with; the package itself adds no others.
@@ -36,7 +36,9 @@ RUN /venv/bin/pip install --no-deps /src \
  && /venv/bin/pip uninstall -y pip setuptools >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- runtime
-FROM python:${PYTHON_VERSION}-slim-bookworm
+FROM python:${PYTHON_VERSION}-slim-trixie
+# Nothing here installs packages, so pip (and the libraries it bundles) goes.
+RUN python -m pip uninstall -y pip >/dev/null 2>&1 && ! python -m pip --version 2>/dev/null
 # An unprivileged user owns only the data and backup directories; the code is read-only.
 RUN groupadd --system --gid 10001 pokerlab \
  && useradd --system --uid 10001 --gid pokerlab --home-dir /nonexistent --no-create-home \

@@ -1,17 +1,24 @@
 # PokerLab on one machine: Caddy (HTTPS) in front of a single PokerLab process, plus a
 # backup job. See docs/deployment.md.
 #
-#   cp deploy/public.env.example deploy/pokerlab.env   # then set POKERLAB_DOMAIN
-#   docker compose --env-file deploy/pokerlab.env up -d --build
+#   ./deploy/pokerlab.sh init pokerlab.example.org   # writes deploy/pokerlab.env
+#   ./deploy/pokerlab.sh deploy
 #
+# The site asks for a password until POKERLAB_ACCESS=public (deploy/caddy/access/).
 # Only Caddy is reachable from outside. The app has no published port, and it trusts
 # forwarded client addresses only from Caddy's fixed address on the private network.
 
 name: pokerlab
 
+# Docker keeps container logs forever by default; keep at most 5 files of 10 MB each.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
 x-hardened: &hardened
   read_only: true            # code and system files cannot be changed at run time
-  tmpfs: [/tmp]
+  tmpfs: ["/tmp:size=64m"]
+  logging: *logging
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   init: true                 # reaps Lab worker processes and forwards signals
@@ -22,10 +29,17 @@ services:
     build: .
     image: pokerlab:${POKERLAB_IMAGE_TAG:-local}
     restart: unless-stopped
-    env_file:
-      - path: deploy/pokerlab.env
-        required: false
+    # Listed one by one, so the staging password hash in the env file stays out of here.
     environment:
+      POKERLAB_ALLOW_SEED: ${POKERLAB_ALLOW_SEED:-}
+      POKERLAB_CORS_ORIGINS: ${POKERLAB_CORS_ORIGINS:-}
+      POKERLAB_RATE_LIMIT: ${POKERLAB_RATE_LIMIT:-1}
+      POKERLAB_LAB_ENABLED: ${POKERLAB_LAB_ENABLED:-1}
+      POKERLAB_LAB_WORKERS: ${POKERLAB_LAB_WORKERS:-1}
+      POKERLAB_LAB_NICE: ${POKERLAB_LAB_NICE:-10}
+      POKERLAB_LAB_MAX_SECONDS: ${POKERLAB_LAB_MAX_SECONDS:-600}
+      POKERLAB_LAB_MAX_RUNTIME: ${POKERLAB_LAB_MAX_RUNTIME:-1200}
+      POKERLAB_DB_MAX_MB: ${POKERLAB_DB_MAX_MB:-1024}
       # Caddy's address below: the only client whose X-Forwarded-For is believed.
       FORWARDED_ALLOW_IPS: 172.31.255.2
     volumes:
@@ -34,24 +48,38 @@ services:
       edge:
         ipv4_address: 172.31.255.3
     stop_grace_period: 15s
-    # Optional ceilings, e.g. on a 2 GB machine:
-    # mem_limit: 1500m
-    # cpus: 2
+    # Far above normal use (under 150 MB): a runaway process hits this, not the server.
+    mem_limit: ${POKERLAB_MEM_LIMIT:-1500m}
+    pids_limit: 256
 
   caddy:
     image: caddy:2.11-alpine
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # ports 80 and 443
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    mem_limit: 512m
+    pids_limit: 256
     depends_on:
       app:
         condition: service_healthy
     ports:
-      - "${POKERLAB_HTTP_PORT:-80}:80"
-      - "${POKERLAB_HTTPS_PORT:-443}:443"
-      - "${POKERLAB_HTTPS_PORT:-443}:443/udp"
+      # IPv4 only. The private network has no IPv6, so Docker would relay IPv6 visitors
+      # from its own address and they would all share one rate limit. Publish only an A
+      # record for the domain, no AAAA.
+      - "0.0.0.0:${POKERLAB_HTTP_PORT:-80}:80"
+      - "0.0.0.0:${POKERLAB_HTTPS_PORT:-443}:443"
+      - "0.0.0.0:${POKERLAB_HTTPS_PORT:-443}:443/udp"
     environment:
       POKERLAB_DOMAIN: ${POKERLAB_DOMAIN:?set POKERLAB_DOMAIN in deploy/pokerlab.env}
+      POKERLAB_ACCESS: ${POKERLAB_ACCESS:-staging}
+      POKERLAB_STAGING_USER: ${POKERLAB_STAGING_USER:-}
+      POKERLAB_STAGING_HASH: ${POKERLAB_STAGING_HASH:-}
+      POKERLAB_STAGING_COOKIE: ${POKERLAB_STAGING_COOKIE:-}
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy:ro
       - caddy_data:/data      # certificates: keep, or Let's Encrypt rate limits apply
       - caddy_config:/config
     networks:
@@ -62,7 +90,13 @@ services:
     <<: *hardened
     image: pokerlab:${POKERLAB_IMAGE_TAG:-local}
     restart: unless-stopped
-    depends_on: [app]
+    depends_on:
+      app:
+        condition: service_healthy   # its first health check creates the database
+    mem_limit: 512m
+    pids_limit: 64
+    environment:
+      TMPDIR: /backups               # restore drills need disk, not the small /tmp
     # A verified backup at start and then every POKERLAB_BACKUP_EVERY seconds (daily).
     command:
       - python
@@ -77,8 +111,14 @@ services:
       - data:/data
       - backups:/backups
     network_mode: none        # it needs no network at all
+    # Unhealthy when the newest backup is over 26 hours old, i.e. backups keep failing.
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-m", "pokerlab.backup", "fresh"]
+      interval: 10m
+      timeout: 20s
+      start_period: 5m
+      start_interval: 10s
+      retries: 1
 
 networks:
   edge:
