@@ -3,6 +3,18 @@
 Where the project stands and what comes next, so that work can resume at any point. Updated
 with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 
+## Current state (2026-12-26): development paused
+
+The user paused development to conserve usage. **Do not start new development, training runs,
+experiments or infrastructure work until they ask for it.** Nothing is half-finished.
+
+* PRs #1 to #4 are merged into `main`. No other work is open.
+* The installed `/Applications/PokerLab.app` was built from the last commit of PR #4 (`ca939e2`),
+  whose app code is the same as `main`. Database schema 4.
+* Opponents at the table: Beginner, Intermediate, Advanced (adapts), Expert (does not adapt).
+* Saved progress, daily backups and earlier versions of the app are in
+  `~/Library/Application Support/PokerLab`.
+
 ## Finished
 
 | Milestone | Where | Summary |
@@ -11,7 +23,7 @@ with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 | Decision log | PR #1, [`decision-data.md`](decision-data.md) | Every decision saved before the reply; training and evaluation split; export; daily backups (schema 3) |
 | CFR research | PR #1, [`cfr.md`](cfr.md) | Exact Kuhn solution; five CFR variants measured against it |
 | Startup and presentation | PR #3 | Loading screen, main menu, match statistics, bet sizes by street |
-| Expert opponent | PR #4, [`opponents.md`](opponents.md) | A strategy learned by self-play; beats every earlier level in the Lab |
+| Expert opponent | PR #4, [`opponents.md`](opponents.md) | A strategy learned by self-play; beats every earlier level in the Lab at 100 big blinds; its lead over Advanced at 50 is not established |
 | Playable Kuhn agents | PR #2, [`kuhn.md`](kuhn.md) | Play, train, save, compare; Kuhn decisions in the log (schema 4) |
 
 ## Findings to build on
@@ -26,9 +38,9 @@ with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
   absurd raises with weak hands.
 * Texas Hold'em equities and coaching remain estimates. None of this makes them optimal.
 
-## Next, in this order
+## Roadmap, in this order, once development resumes
 
-Priorities set by the user on 2026-12-26: Hold'em first.
+Priorities set by the user on 2026-12-26: Hold'em first. None of these has been started.
 
 1. **Persistent, personal learning.** Carry the opponent's model of the player across sessions
    (Bayesian, from the decision log's training split, checked on the evaluation split), and
