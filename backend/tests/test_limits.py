@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokerlab.api.app import create_app
-from pokerlab.api.ratelimit import RateLimiter
+from pokerlab.api.ratelimit import RateLimiter, client_id
 from pokerlab.lab import jobs as J
 from pokerlab.lab.config import LabConfig
 from pokerlab.lab.jobs import LabJobs, OverBudget
@@ -54,6 +54,15 @@ def test_limiter_memory_is_bounded_and_expired_counters_are_removed():
     clock.t += 61
     rl.hit("x", "192.168.0.1")
     assert len(rl) == 1  # every expired counter is gone
+
+
+def test_ipv6_clients_are_counted_by_their_64_bit_network():
+    assert client_id("203.0.113.9") == "203.0.113.9"
+    assert client_id("2001:db8:1:2::1") == client_id("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert client_id("2001:db8:1:3::1") != client_id("2001:db8:1:2::1")
+    assert client_id("::ffff:203.0.113.9") == "203.0.113.9"
+    assert client_id("fe80::1%eth0") == "fe80::/64"
+    assert client_id("testclient") == "testclient"
 
 
 def test_rate_limits_over_http_ignore_forwarded_headers():
@@ -147,6 +156,17 @@ def test_budget_over_http_and_in_the_estimate():
     app.state.lab.shutdown()
 
 
+def test_the_default_experiment_fits_the_budget_of_the_public_settings():
+    """A visitor who just presses Run on a public server must not be refused, and gets the
+    10 sessions an adaptive pairing needs for its interval."""
+    lab = LabJobs(workers=1, max_seconds=600)
+    c = TestClient(create_app(lab=lab, rate_limit=False), headers=client_headers("a"))
+    d = c.get("/api/lab/strategies").json()["defaults"]
+    cfg = LabConfig.build(**{k: d[k] for k in ("strategies", "hands", "session_hands")})
+    assert lab.estimate(cfg) <= 600 and len(cfg.blocks(*cfg.matchups[0])) >= 10
+    assert LabJobs(workers=0).default_config().hands == 10_000  # no budget: unchanged
+
+
 def test_limits_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("POKERLAB_LAB_MAX_SECONDS", "600")
     monkeypatch.delenv("POKERLAB_LAB_MAX_RUNTIME", raising=False)
@@ -181,6 +201,8 @@ def test_a_job_that_outruns_its_estimate_is_stopped_at_the_time_limit(monkeypatc
         assert not m["complete"] and 0 < m["hands"] < 4000  # finished sessions reported
         # The experiment says it is incomplete, and why, so clients show it as provisional.
         assert v["report"]["complete"] is False and v["report"]["stopped_by"] == "time_limit"
+        # A time limit does not fix the sample in advance: no verdict, no p-value.
+        assert m["estimate"]["verdict"] == "provisional" and m["estimate"]["p_value"] is None
         # A partial result is never cached, and the next job runs normally.
         again = lab.submit(LabConfig.build(**SMALL), "a")
         assert not again["matchups"][0]["cached"]

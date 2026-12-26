@@ -36,7 +36,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import report as R
@@ -417,6 +417,16 @@ class LabJobs:
     def estimate(self, cfg: LabConfig) -> float:
         """Expected wall-clock seconds for an experiment on this machine."""
         return cfg.estimate_seconds(self.workers) * self._speed
+
+    def default_config(self) -> LabConfig:
+        """The experiment the setup form starts from: the usual one, with fewer hands
+        (whole thousands) if this server's time budget would refuse it."""
+        cfg = LabConfig(strategies=("advanced", "intermediate"))
+        expected = self.estimate(cfg)
+        if self.max_seconds and expected > self.max_seconds:
+            fit = int(cfg.hands * self.max_seconds * 0.95 / expected) // 1000 * 1000
+            cfg = replace(cfg, hands=max(1000, fit))
+        return cfg
 
     def _owned(self, job_id: str, owner: str) -> Job | None:
         """The job if it exists and belongs to ``owner`` (call with the lock held)."""

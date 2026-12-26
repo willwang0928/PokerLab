@@ -134,14 +134,37 @@ independent cards, so their errors combine as independent, with Welch–Satterth
 degrees of freedom. The league ranks by that mean; neighbouring ranks whose intervals
 overlap may not differ.
 
+**Stopped experiments.** The coverage of the interval and the error rate of the test are
+derived for a sample whose size was fixed in advance. A run that stops early is not such a
+sample, so it gets no verdict and no p-value, whatever stopped it:
+
+* *A person* may stop because the results look good (optional stopping), which makes false
+  differences more likely.
+* *The server's time limit* does not look at the results, but that does not make it
+  harmless. It keeps the sessions that finished in time and discards those still running,
+  so the sessions are selected by their duration, and duration depends on how the hands
+  were played. It can be related to who won: over 600 sessions of 50 deals, Maniac
+  against the v0.1 bot, session time and Maniac's result had a correlation of −0.14 (about
+  3.5 standard errors from zero); for v0.1 bot against Calling station it was +0.03 (not
+  distinguishable from zero). A unit test shows such selection biasing a mean that is
+  truly zero. Whether the bias matters in a given run has not been established, so no
+  guarantee is claimed. Earlier wording, which said a time-limit stop "does not depend on
+  the results, so its intervals still describe the hands that ran", was wrong.
+
+The mean and a nominal range are still shown, labelled as a description of the hands that
+ran. In a stopped **round robin**, matchups that did finish keep their verdict: Holm's
+correction is applied over all *planned* matchups, with p = 1 for the unfinished ones.
+That can only remove rejections compared with the full experiment, whatever decided which
+matchups finished, so the 5% bound on any false "clear" still holds. (The interval of a
+matchup *given that* it finished in time carries no such proof.)
+
 **Charts.** The results chart shows A's cumulative result: for duplicate runs, the total
 and each table (which swing in opposite directions), with the range a break-even total
 would stay inside 95% of the time (±1.96·σ·√deals). The convergence chart shows the
 running estimate and its interval as hands accumulate (log scale) and, for duplicate runs,
 the wider interval the same hands would have had unpaired. Running intervals are
 descriptive: looking repeatedly and stopping when the line looks good would inflate false
-findings, so the interface says to read the final interval. A run stopped early is
-reported as incomplete with that warning.
+findings, so the interface says to read the final interval.
 
 ## Efficiency
 
@@ -268,24 +291,18 @@ correction from the runs the server completes.
 * **Not optimal play.** Results compare PokerLab's strategies with each other, not with a
   game-theory-optimal benchmark, and depend on the PokerLab version.
 * **Running intervals are descriptive.** Only the final interval of a run that was not
-  stopped because of its result has its stated coverage.
+  stopped early has its stated coverage.
 * **Stopping ends running sessions.** Stopping an experiment (or reaching the server's
   run-time limit, `POKERLAB_LAB_MAX_RUNTIME`) drops its queued sessions and terminates the
   worker processes, so the sessions still running are discarded at once rather than
   keeping the cores busy; the next experiment starts a fresh pool. Results are unaffected:
   only complete sessions are reported, and sessions are deterministic. Sessions run in
   the server process (`POKERLAB_LAB_WORKERS=0`) cannot be interrupted and finish first.
-* **A stopped experiment is provisional.** Its report says `complete: false` and why it
-  stopped (`stopped_by`: `user` or `time_limit`), and the app labels it "Incomplete":
-  verdicts read "Provisional" or "was ahead of" instead of "Clear difference" or
-  "beats", round-robin cells read "partial" instead of "clear", and the CSV file name
-  ends in `-incomplete`. The reasons: it has fewer hands than its precision was planned
-  for; an adaptive strategy may have fewer than 10 sessions, too few for the clustered
-  interval; and if a person stopped it *because of how the results looked*, the
-  intervals and p-values no longer have their stated error rates (optional stopping
-  makes false "clear differences" more likely). A stop at the time limit does not depend
-  on the results, so its intervals still describe the hands that ran; they are just
-  wider. Partial results are never cached.
+* **A stopped experiment proves nothing.** See "Stopped experiments" above. Its report
+  says `complete: false` and why (`stopped_by`: `user` or `time_limit`), unfinished
+  matchups have the verdict `provisional` and no p-value, the app says "Incomplete: no
+  conclusion", round-robin cells read "partial", and the CSV file name ends in
+  `-incomplete`. Partial results are never cached.
 * **Estimated and actual time.** A server can refuse experiments whose *estimated* time
   exceeds a budget (`POKERLAB_LAB_MAX_SECONDS`); the estimate is a cost model and can be
   wrong, so the *actual* run time is limited separately. See

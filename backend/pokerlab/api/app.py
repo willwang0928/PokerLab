@@ -527,7 +527,7 @@ def create_app(
                 "max_seconds": lab_jobs.max_seconds,  # estimated run time allowed (or None)
                 "max_runtime_seconds": lab_jobs.max_runtime,  # actual run time allowed
             },
-            "defaults": LabConfig(strategies=("advanced", "intermediate")).view(),
+            "defaults": lab_jobs.default_config().view(),
             "version": __version__,
         }
 

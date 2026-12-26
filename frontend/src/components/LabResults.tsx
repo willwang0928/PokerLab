@@ -16,7 +16,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 export function MatchupDetail({ m, stoppedBy }: { m: MatchupReport; stoppedBy?: "user" | "time_limit" | null }) {
   const e = m.estimate;
   const level = Math.round(e.level * 100);
-  const reduction = reductionText(m);
+  const reduction = provisional(m) ? null : reductionText(m);
   return (
     <div className="flex flex-col gap-4" data-testid="matchup-detail">
       <section className="surface rounded-2xl p-4" aria-labelledby={`h-${m.a}-${m.b}`}>
@@ -25,12 +25,12 @@ export function MatchupDetail({ m, stoppedBy }: { m: MatchupReport; stoppedBy?: 
             {headline(m)}
           </h3>
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${VERDICT_TONE[e.verdict]}`} data-testid="matchup-verdict">
-            {e.verdict === "unclear"
-              ? "Within the noise"
-              : e.verdict === "insufficient"
-                ? "Too few hands"
-                : provisional(m)
-                  ? "Provisional"
+            {e.verdict === "insufficient"
+              ? "Too few hands"
+              : provisional(m)
+                ? "Provisional"
+                : e.verdict === "unclear"
+                  ? "Within the noise"
                   : "Clear difference"}
           </span>
           {!m.complete && (
@@ -46,7 +46,9 @@ export function MatchupDetail({ m, stoppedBy }: { m: MatchupReport; stoppedBy?: 
               {rate(e.bb_per_100)} <span className="text-[16px] font-semibold text-slate-300">bb/100</span>
             </div>
             <div className="mt-1 text-xs text-slate-400">
-              {intervalText(e) ? `${level}% interval ${intervalText(e)}` : "No interval"} · {pText(e.p_value)}
+              {provisional(m)
+                ? intervalText(e) && `Nominal ${level}% range ${intervalText(e)}, for description only`
+                : `${intervalText(e) ? `${level}% interval ${intervalText(e)}` : "No interval"} · ${pText(e.p_value)}`}
             </div>
           </div>
           <Stat label="Hands" value={count(m.hands)} />
@@ -168,6 +170,8 @@ export function RoundRobin({
   onSelect: (pair: [string, string]) => void;
 }) {
   const cells = new Map(rr.cells.map((c) => [`${c.row}|${c.col}`, c]));
+  // Stopped before every planned matchup finished (each finished pair has two cells).
+  const incomplete = rr.cells.length < 2 * rr.comparisons || rr.cells.some((c) => c.complete === false);
   const scale = symmetricScale(rr.cells.map((c) => c.bb_per_100), 5);
   const span = Math.max(1, ...rr.league.map((r) => Math.max(Math.abs(r.low), Math.abs(r.high))));
   const pos = (v: number) => `${50 + (v / span) * 50}%`;
@@ -183,7 +187,7 @@ export function RoundRobin({
               <th className="py-1 font-medium">#</th>
               <th className="py-1 font-medium">Strategy</th>
               <th className="py-1 text-right font-medium">bb/100</th>
-              <th className="py-1 pl-3 font-medium">95% interval</th>
+              <th className="py-1 pl-3 font-medium">{incomplete ? "Nominal 95% range" : "95% interval"}</th>
             </tr>
           </thead>
           <tbody className="text-slate-200">
@@ -211,7 +215,9 @@ export function RoundRobin({
           </tbody>
         </table>
         <p className="mt-2 text-xs text-slate-400">
-          Each strategy's mean result over its matchups. Neighbouring ranks whose intervals overlap may not really differ.
+          {incomplete
+            ? "Each strategy's mean result over the matchups so far, including unfinished ones: the ranks and ranges only describe the hands that ran."
+            : "Each strategy's mean result over its matchups. Neighbouring ranks whose intervals overlap may not really differ."}
         </p>
       </section>
       <section className="surface overflow-x-auto rounded-2xl p-4" aria-labelledby="matrix-title" data-testid="matrix">
@@ -266,10 +272,10 @@ export function RoundRobin({
         </table>
         <p className="mt-2 text-xs text-slate-400">
           Blue: the row strategy won; orange: it lost. <b className="font-semibold text-slate-300">Clear</b> means the difference
-          holds after a Holm correction for the {rr.comparisons} comparisons, so the chance of any false "clear" in the table
+          holds after a Holm correction for the {rr.comparisons} planned comparisons, so the chance of any false "clear" in the table
           stays at 5%. Select a cell for the matchup.
           {cells.size > 0 && [...cells.values()].some((c) => c.complete === false) && (
-            <> <b className="font-semibold text-orange-200">Partial</b> marks a matchup that was stopped early: its result is provisional and carries no such guarantee.</>
+            <> <b className="font-semibold text-orange-200">Partial</b> marks a matchup that was stopped early: its result is provisional and gets no verdict.</>
           )}
         </p>
       </section>

@@ -162,10 +162,13 @@ describe("Simulation Lab", () => {
 
   it("marks a stopped experiment as incomplete and its verdict as provisional", async () => {
     const m = { ...(H2H.report!.matchups[0] as MatchupReport), complete: false, hands: 1200, planned_hands: 4000 };
-    expect(headline(m)).toBe("v0.1 bot was ahead of Maniac");
-    expect(verdictSentence(m)).toMatch(/^In the hands that ran, .* provisional, not a conclusion\.$/);
-    expect(stoppedText("user")).toMatch(/overstate the certainty/);
-    expect(stoppedText("time_limit")).toMatch(/did not depend on the results/);
+    m.estimate = { ...m.estimate, verdict: "provisional", p_value: null };
+    expect(headline(m)).toBe("Incomplete: no conclusion");
+    expect(verdictSentence(m)).toMatch(/^In the 1,200 hands that finished, .* does not show which strategy is better\.$/);
+    // Neither kind of stop is claimed to keep the interval's guarantee.
+    for (const why of ["user", "time_limit", null] as const) expect(stoppedText(why)).toMatch(/usual 95% guarantee/);
+    expect(stoppedText("time_limit")).toMatch(/may not be representative/);
+    expect(stoppedText("time_limit")).not.toMatch(/did not depend on the results/);
 
     const stopped = {
       ...H2H,
@@ -179,6 +182,8 @@ describe("Simulation Lab", () => {
     expect(await screen.findByTestId("lab-incomplete")).toHaveTextContent(/Incomplete experiment: the results below are provisional/);
     expect(screen.getByTestId("matchup-verdict")).toHaveTextContent("Provisional");
     expect(screen.getByTestId("matchup-verdict")).not.toHaveTextContent("Clear difference");
+    expect(screen.getByTestId("matchup-detail")).toHaveTextContent(/for description only/);
+    expect(screen.getByTestId("matchup-detail")).not.toHaveTextContent(/p [=<] 0/);
     expect(screen.getByTestId("matchup-incomplete")).toHaveTextContent("1,200 of the 4,000 planned hands");
     expect(screen.getByText("Run the full planned experiment:")).toBeInTheDocument();
 
@@ -207,6 +212,7 @@ describe("Simulation Lab", () => {
     const matrix = await screen.findByTestId("matrix");
     expect(within(matrix).getAllByRole("button", { name: /provisional \(stopped early\)/ })).toHaveLength(2);
     expect(matrix).toHaveTextContent(/Partial marks a matchup that was stopped early/);
+    expect(screen.getByTestId("league")).toHaveTextContent(/only describe the hands that ran/);
   });
 
   it("shows progress and a live chart while running, and can stop", async () => {

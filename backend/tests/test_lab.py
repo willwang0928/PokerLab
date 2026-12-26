@@ -506,6 +506,7 @@ def test_cancel_keeps_finished_sessions(monkeypatch):
         assert v["status"] == "cancelled"
         m = v["report"]["matchups"][0]
         assert not m["complete"] and 200 <= m["hands"] < 800
+        assert m["estimate"]["verdict"] == "provisional" and m["estimate"]["p_value"] is None
         assert v["report"]["complete"] is False and v["report"]["stopped_by"] == "user"
         # A partial result is never cached.
         again = lab.submit(cfg("basic", "random", hands=800, session_hands=100), ME)
@@ -700,3 +701,45 @@ def test_a_round_robin_with_a_missing_matchup_is_incomplete():
     assert all(cell["complete"] for cell in full["round_robin"]["cells"])
     partial = R.experiment_report(c, full["matchups"][:2], stopped_by="user")
     assert partial["complete"] is False and partial["stopped_by"] == "user"
+    # Holm covers the planned comparisons, not only the ones that happened to finish.
+    assert partial["round_robin"]["comparisons"] == 3
+    whole = {(x["row"], x["col"]): x["p_holm"] for x in full["round_robin"]["cells"]}
+    for cell in partial["round_robin"]["cells"]:
+        assert cell["p_holm"] >= whole[(cell["row"], cell["col"])] - 1e-12
+
+
+def test_a_partial_matchup_gets_no_verdict_even_when_the_gap_is_huge():
+    """Whatever stopped it, a run without a fixed sample claims no significance."""
+    c = cfg("basic", "random", "folder", hands=2000, session_hands=100)
+    done = {m: blocks(c, *m) for m in c.matchups}
+    full = R.round_robin(c, [R.matchup_report(c, *m, b) for m, b in done.items()])
+    assert any(x["significant"] for x in full["cells"])
+    cut = [R.matchup_report(c, *m, b[:-1]) for m, b in done.items()]
+    for m in cut:
+        e = m["estimate"]
+        assert (e["verdict"], e["p_value"], m["complete"]) == ("provisional", None, False)
+        assert e["low"] < e["bb_per_100"] < e["high"]  # still described
+    rr = R.round_robin(c, cut)
+    assert len(rr["cells"]) == 6 and rr["league"]
+    assert not any(x["significant"] for x in rr["cells"])
+    assert all(x["p_holm"] is None and x["p_value"] is None for x in rr["cells"])
+
+
+def test_a_time_limit_can_bias_the_sessions_that_finish():
+    """Why a time limit is not assumed harmless: when a session's duration is related to
+    its result, keeping only sessions that finish in time selects on the result."""
+    rng = random.Random(3)
+    runs = []
+    for _ in range(4000):
+        clock, kept = 0.0, []
+        while True:
+            x = rng.gauss(0, 1)  # true mean 0
+            clock += math.exp(0.8 * x)  # sessions A wins take longer
+            if clock > 5:
+                break  # still running at the limit: discarded
+            kept.append(x)
+        if kept:
+            runs.append(sum(kept) / len(kept))
+    mean, var = S.mean_var(runs)
+    # Below the true value 0 by many standard errors, though no stop looked at a result.
+    assert mean / math.sqrt(var / len(runs)) < -5

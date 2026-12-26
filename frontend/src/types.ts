@@ -769,7 +769,8 @@ export interface LabEstimateStats {
   method: "t" | "clustered" | null;
   clusters: number | null;
   p_value: number | null;
-  verdict: "insufficient" | "a_better" | "b_better" | "unclear";
+  /** "provisional": the run was stopped early, so no verdict is drawn from it. */
+  verdict: "insufficient" | "a_better" | "b_better" | "unclear" | "provisional";
   dependence_warning: boolean;
   hands_for_precision: number | null;
 }
@@ -833,10 +834,11 @@ export interface RoundRobinCell {
   bb_per_100: number;
   low: number;
   high: number;
-  p_value: number;
-  p_holm: number;
+  p_value: number | null;
+  /** Holm-adjusted over the planned matchups; null when this one was stopped early. */
+  p_holm: number | null;
   significant: boolean;
-  /** False when the matchup was stopped early: its verdict is provisional. */
+  /** False when the matchup was stopped early: it has no verdict. */
   complete?: boolean;
 }
 

@@ -162,6 +162,27 @@ def _style(c: dict[str, int]) -> dict[str, Any]:
     }
 
 
+def descriptive(est: dict[str, Any]) -> dict[str, Any]:
+    """An estimate from a run that did not finish: no verdict and no p-value.
+
+    The interval's coverage and the test's error rate are derived for a sample whose
+    size was fixed in advance. A stopped run is not such a sample, whatever stopped it:
+
+    * a person may stop because of the results (optional stopping);
+    * a time limit does not look at the results, but it does not fix the sample either.
+      It keeps the sessions that finished in time and discards those still running, and
+      a session's run time depends on how its hands were played (more streets, more
+      decisions), which is related to what was won and lost. The kept sessions are
+      therefore selected by a quantity that can be correlated with the outcome.
+
+    Nothing here establishes that such selection is harmless, so the interval stays only
+    as a description of the spread (``verdict`` says "provisional") and is labelled so
+    wherever it is shown."""
+    if est["verdict"] == "insufficient":
+        return est
+    return {**est, "verdict": "provisional", "p_value": None}
+
+
 def matchup_report(cfg: LabConfig, a: str, b: str, blocks: Sequence[BlockResult]) -> dict:
     """The full report for one matchup from its finished sessions (any subset, in session
     order: a cancelled run reports what it completed)."""
@@ -171,6 +192,9 @@ def matchup_report(cfg: LabConfig, a: str, b: str, blocks: Sequence[BlockResult]
     units, clusters, unpaired, unpaired_clusters, t1, t2 = _units(blocks, bb)
     dependent = get(a).adaptive or get(b).adaptive
     est = S.estimate(units, clusters, dependent=dependent)
+    hands_run = sum(blk.hands for blk in blocks)
+    if hands_run != cfg.hands:
+        est = descriptive(est)
 
     variance: dict[str, Any] | None = None
     if duplicate and len(units) > 1:
@@ -247,22 +271,27 @@ def matchup_report(cfg: LabConfig, a: str, b: str, blocks: Sequence[BlockResult]
 def round_robin(cfg: LabConfig, matchups: Sequence[dict]) -> dict | None:
     """League table and results matrix for three or more strategies.
 
-    Verdicts in the matrix are Holm-corrected over all matchups, so the chance of any
-    false "better" across the whole table stays at 5%. Each strategy's average against
+    Verdicts in the matrix are Holm-corrected over all *planned* matchups, so the chance
+    of any false "better" across the whole table stays at 5%. That holds for a stopped
+    experiment too: a matchup that did not finish enters as p = 1 (never significant).
+    Replacing p-values of the full experiment by 1 can only remove rejections, whatever
+    decided which matchups finished, so it cannot add a false one. Each strategy's average against
     the field is the mean of its matchup estimates; matchups use independent cards, so
     their errors combine as independent (Welch–Satterthwaite degrees of freedom).
     """
     if len(cfg.strategies) < 3:
         return None
-    usable = [m for m in matchups if m["estimate"]["p_value"] is not None]
-    adjusted = S.holm([m["estimate"]["p_value"] for m in usable])
-    adj = {(m["a"], m["b"]): p for m, p in zip(usable, adjusted, strict=True)}
+    usable = [m for m in matchups if m["estimate"]["se"] is not None]
+    planned = [(a, b) for a, b in cfg.matchups]
+    raw = {(m["a"], m["b"]): m["estimate"]["p_value"] for m in usable if m["complete"]}
+    adjusted = S.holm([1.0 if raw.get(k) is None else raw[k] for k in planned])
+    adj = dict(zip(planned, adjusted, strict=True))
     cells = []
     parts: dict[str, list[tuple[float, float, float]]] = {s: [] for s in cfg.strategies}
     for m in usable:
         e = m["estimate"]
         p_adj = adj[(m["a"], m["b"])]
-        sig = p_adj < ALPHA
+        sig = m["complete"] and p_adj < ALPHA
         for row, col, sign in ((m["a"], m["b"], 1), (m["b"], m["a"], -1)):
             cells.append(
                 {
@@ -272,7 +301,7 @@ def round_robin(cfg: LabConfig, matchups: Sequence[dict]) -> dict | None:
                     "low": sign * (e["low"] if sign > 0 else e["high"]),
                     "high": sign * (e["high"] if sign > 0 else e["low"]),
                     "p_value": e["p_value"],
-                    "p_holm": p_adj,
+                    "p_holm": p_adj if m["complete"] else None,
                     "significant": sig,
                     "complete": m["complete"],  # a stopped matchup's verdict is provisional
                 }
@@ -285,7 +314,7 @@ def round_robin(cfg: LabConfig, matchups: Sequence[dict]) -> dict | None:
     league.sort(key=lambda r: -r["bb_per_100"])
     for rank, row in enumerate(league, 1):
         row["rank"] = rank
-    return {"league": league, "cells": cells, "comparisons": len(usable)}
+    return {"league": league, "cells": cells, "comparisons": len(planned)}
 
 
 def experiment_report(
@@ -293,10 +322,9 @@ def experiment_report(
 ) -> dict:
     """The whole experiment. ``complete`` is true only when every planned matchup ran
     every planned hand. A stopped experiment (``stopped_by`` "user" or "time_limit")
-    reports what finished, but it is not the planned experiment: fewer hands than its
-    precision was planned for, possibly too few sessions for a clustered interval, and,
-    when someone stopped it after watching the results, intervals and p-values whose
-    error rates no longer hold (optional stopping). Clients show it as provisional."""
+    reports what finished, but it is not the planned experiment, and neither kind of stop
+    leaves a sample whose intervals and p-values are known to hold (see
+    :func:`descriptive`): unfinished matchups carry no verdict and no p-value."""
     complete = len(matchups) == len(cfg.matchups) and all(m["complete"] for m in matchups)
     return {
         "version": __version__,

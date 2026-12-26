@@ -41,18 +41,18 @@ export function intervalText(e: Pick<LabEstimateStats, "low" | "high">): string 
 
 type Named = { a_label: string; b_label: string; estimate: LabEstimateStats; complete?: boolean };
 
-/** A stopped run is not the planned experiment: its "difference" is only provisional. */
+/** A stopped run's sample size was not fixed in advance, so no verdict is drawn from it. */
 export function provisional(m: { complete?: boolean }): boolean {
   return m.complete === false;
 }
 
 export function headline(m: Named): string {
-  const ahead = provisional(m) ? "was ahead of" : "beats";
+  if (provisional(m) && m.estimate.verdict !== "insufficient") return "Incomplete: no conclusion";
   switch (m.estimate.verdict) {
     case "a_better":
-      return `${m.a_label} ${ahead} ${m.b_label}`;
+      return `${m.a_label} beats ${m.b_label}`;
     case "b_better":
-      return `${m.b_label} ${ahead} ${m.a_label}`;
+      return `${m.b_label} beats ${m.a_label}`;
     case "unclear":
       return "No clear difference";
     default:
@@ -64,6 +64,7 @@ export const VERDICT_TONE: Record<LabEstimateStats["verdict"], string> = {
   a_better: "bg-sky-500/15 text-sky-100 ring-sky-400/30",
   b_better: "bg-orange-500/15 text-orange-100 ring-orange-400/30",
   unclear: "bg-white/5 text-slate-200 ring-white/15",
+  provisional: "bg-orange-500/15 text-orange-100 ring-orange-400/30",
   insufficient: "bg-white/5 text-slate-300 ring-white/10",
 };
 
@@ -73,6 +74,8 @@ export function verdictSentence(m: Named & { hands: number }): string {
   const level = Math.round(e.level * 100);
   const iv = intervalText(e);
   if (e.verdict === "insufficient" || iv === null) return "Not enough hands to estimate anything yet.";
+  if (provisional(m))
+    return `In the ${count(m.hands)} hands that finished, ${m.a_label} averaged ${rate(e.bb_per_100)} bb/100 against ${m.b_label}. The run was stopped early, so this describes those hands only: it does not show which strategy is better.`;
   if (e.verdict === "unclear") {
     const more =
       e.hands_for_precision && e.hands_for_precision > m.hands
@@ -83,17 +86,17 @@ export function verdictSentence(m: Named & { hands: number }): string {
   const winner = e.verdict === "a_better" ? m.a_label : m.b_label;
   const loser = e.verdict === "a_better" ? m.b_label : m.a_label;
   const lo = e.verdict === "a_better" ? e.low! : -e.high!;
-  if (provisional(m))
-    return `In the hands that ran, ${winner} was ahead of ${loser} by at least ${signed(lo, 1).replace("+", "")} bb/100 (${level}% interval for ${m.a_label}: ${iv}). The run was stopped early, so this is provisional, not a conclusion.`;
   return `${winner} wins by at least ${signed(lo, 1).replace("+", "")} bb/100 against ${loser} (the ${level}% interval for ${m.a_label} is ${iv}, entirely ${e.verdict === "a_better" ? "above" : "below"} zero).`;
 }
 
-/** Why a stopped experiment's numbers carry weaker guarantees than a finished one's. */
+/** Why a stopped experiment's numbers carry no statistical guarantee. */
 export function stoppedText(stoppedBy: "user" | "time_limit" | null | undefined): string {
   const why =
     stoppedBy === "time_limit"
-      ? "It reached this server's time limit. That stop did not depend on the results, so each interval still describes the hands that ran, but it is wider than planned, and an adaptive strategy may have too few sessions for its interval to be reliable."
-      : "It was stopped before the end. If it was stopped because of how the results looked, the intervals and p-values overstate the certainty: stopping when a difference appears makes a false “clear difference” more likely.";
+      ? "It reached this server's time limit. Only sessions that finished in time were kept, and how long a session takes depends on how its hands were played, so the kept sessions may not be representative. The intervals describe their spread; the usual 95% guarantee has not been established for them."
+      : stoppedBy === "user"
+        ? "It was stopped before the end. If it was stopped because of how the results looked, the usual 95% guarantee is lost: stopping when a difference appears makes a false one more likely. The intervals only describe the hands that ran."
+        : "It ended before every session finished, so the usual 95% guarantee does not apply. The intervals only describe the hands that ran.";
   return `${why} Run the full experiment before drawing a conclusion.`;
 }
 

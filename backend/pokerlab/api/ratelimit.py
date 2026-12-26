@@ -13,11 +13,12 @@ counters exist the oldest are dropped even if unexpired, so memory never exceeds
 early (letting those clients through again) rather than growing without bound.
 
 **Which address.** Only ``request.client.host``, the address uvicorn reports for the
-connection. This module never reads ``X-Forwarded-For`` or similar headers, which any
-client can set. Behind a reverse proxy, uvicorn replaces the peer address with the
-forwarded one only when the connection comes from an address in
-``--forwarded-allow-ips`` (default ``127.0.0.1``, a proxy on the same machine); see
-``docs/deployment.md``.
+connection, with IPv6 addresses grouped by /64 (:func:`client_id`): one household or
+server normally holds a whole /64, so counting single addresses would limit nobody.
+This module never reads ``X-Forwarded-For`` or similar headers, which any client can
+set. Behind a reverse proxy, uvicorn replaces the peer address with the forwarded one
+only when the connection comes from an address in ``--forwarded-allow-ips`` (default
+``127.0.0.1``, a proxy on the same machine); see ``docs/deployment.md``.
 
 **Scope.** One process's memory: correct for the single-process deployment PokerLab
 requires, and reset by a restart.
@@ -25,6 +26,7 @@ requires, and reset by a restart.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import threading
@@ -52,6 +54,19 @@ MAX_CLIENTS = 20_000
 
 def enabled_by_env() -> bool:
     return os.getenv("POKERLAB_RATE_LIMIT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def client_id(host: str) -> str:
+    """The key an address is counted under: IPv4 as it is, IPv6 by its /64 network."""
+    try:
+        ip = ipaddress.ip_address(host.partition("%")[0])
+    except ValueError:
+        return host
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((ip, 64), strict=False))
 
 
 class RateLimiter:
@@ -105,7 +120,7 @@ class RateLimiter:
             raise KeyError(bucket)
 
         def check(request: Request) -> None:
-            client = request.client.host if request.client else "unknown"
+            client = client_id(request.client.host) if request.client else "unknown"
             wait = self.hit(bucket, client)
             if wait is not None:
                 seconds = max(1, math.ceil(wait))
