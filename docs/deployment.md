@@ -357,6 +357,24 @@ into the running stack (see "Backups and restoring").
 
 ## Hosting
 
+**For $0, as a student: Azure for Students**, without a credit card. Steps, costs and
+limits: [`azure-students.md`](azure-students.md). This is the chosen route.
+
+Other free offers, checked on 2026-12-25, and why they are not used:
+
+| Offer | Problem for PokerLab |
+|---|---|
+| Render, free web service | No persistent disk (progress is lost on restart), sleeps after 15 minutes, 0.1 CPU |
+| Railway, free plan | $5 of usage a month, 0.5 GB of memory, services sleep; needs changes to the setup |
+| Koyeb, free service | Card required; 0.1 vCPU |
+| Fly.io | Card required beyond a $1 trial; usage above the allowance is billed |
+| Hugging Face Spaces | Docker Spaces now need a paid plan |
+| Heroku student credit | Card required, use above $13 a month is charged; no persistent disk |
+| Google Cloud `e2-micro` | Billing account with a payment method required; 1 GB of traffic a month |
+| Oracle Always Free | The largest free server, but idle ones may be reclaimed; its sign-up terms (card) could not be read |
+
+### Paid servers
+
 Checked on 2026-12-25 on the providers' own pages unless noted; prices exclude tax.
 Prices and stock change: check again before paying. PokerLab needs one always-on Linux
 server with 2 vCPUs (one for games and reviews, one for the Lab) and 2 GB of memory or
@@ -371,7 +389,7 @@ more, and it is CPU-heavy at times.
 | netcup | VPS 500 G12.5: 2 vCore / 4 GB / 64 GB | €8.26 on a 12-month contract | | No warning; needs a contract |
 | Akamai (Linode) | Shared 4 GB: 2 vCPU / 4 GB | $24 | hourly billing | No warning |
 
-**Recommendation: OVHcloud US VPS-1, on the monthly plan without a commitment.** It is the
+**Recommendation if paying: OVHcloud US VPS-1, on the monthly plan without a commitment.** It is the
 cheapest suitable server that appears to be available, and has twice the memory of the
 $18 alternatives. It replaces the earlier recommendation, Hetzner's CX23, which cannot be
 ordered at the moment. **If OVH's order form shows no US stock or a much higher price,

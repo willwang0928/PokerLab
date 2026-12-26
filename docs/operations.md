@@ -15,11 +15,12 @@ end.
 | [healthchecks.io](https://healthchecks.io) | an email when the server stops reporting | free plan (20 checks) |
 | [Backblaze B2](https://www.backblaze.com/cloud-storage) | backups outside the hosting company | first 10 GB free |
 
-No domain is needed for staging.
+No domain is needed for staging. **Students can do all of this for $0 and without a credit
+card**: follow [`azure-students.md`](azure-students.md), which refers back to this page.
 
 ## 2. Create the server
 
-Ubuntu 24.04 LTS, 2 vCPUs, at least 2 GB of memory, with your **SSH key** (not a
+Ubuntu 24.04 LTS, 2 vCPUs, at least 2 GB of memory (1 GB works with 2 GB of swap), with your **SSH key** (not a
 password). If the provider offers a network firewall, allow only TCP 22, 80, 443 and UDP
 443. Then, on the server, as root (`sudo -i`):
 

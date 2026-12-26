@@ -129,7 +129,8 @@ tests its verdicts by simulation: [`docs/calibration.md`](docs/calibration.md).
 One script deploys PokerLab with Docker, HTTPS, a password for a private test phase, daily
 verified backups, rollback and monitoring. [`docs/operations.md`](docs/operations.md) has
 the steps, [`docs/deployment.md`](docs/deployment.md) the design, limits, load test and
-hosting comparison. It has been rehearsed in a virtual machine, not yet on a rented server.
+hosting comparison. Students can host it for $0:
+[`docs/azure-students.md`](docs/azure-students.md). It has been rehearsed in a virtual machine, not yet on a rented server.
 
 ## Documentation
 
