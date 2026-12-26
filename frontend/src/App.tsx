@@ -16,6 +16,7 @@ const ProgressDashboard = lazy(() =>
 );
 const AnalyticsView = lazy(() => import("./components/AnalyticsView").then((m) => ({ default: m.AnalyticsView })));
 const LabView = lazy(() => import("./components/LabView").then((m) => ({ default: m.LabView })));
+const KuhnView = lazy(() => import("./components/KuhnView").then((m) => ({ default: m.KuhnView })));
 import { MuteButton, SettingsMenu } from "./components/SettingsMenu";
 import { DIFFICULTY_LABEL, StartScreen } from "./components/StartScreen";
 import { SuitIcon } from "./components/SuitIcon";
@@ -32,7 +33,7 @@ import { useLeakReport } from "./hooks/useLeakReport";
 import { recordAnswer, recordHandReview } from "./lib/skills";
 import type { DecisionReview, GameConfig, GameState, HandReview, TrainingScenario } from "./types";
 
-type Mode = "play" | "train" | "history" | "progress" | "stats" | "lab";
+type Mode = "play" | "train" | "history" | "progress" | "stats" | "lab" | "kuhn";
 const MODE_LABEL: Record<Mode, string> = {
   play: "Play",
   train: "Train",
@@ -40,6 +41,7 @@ const MODE_LABEL: Record<Mode, string> = {
   progress: "Progress",
   stats: "Stats",
   lab: "Lab",
+  kuhn: "Kuhn",
 };
 const COACH_DETAIL_KEY = "pokerlab.coach.detailed";
 
@@ -236,13 +238,13 @@ export default function App() {
           <div className="sr-only leading-tight min-[420px]:not-sr-only min-[420px]:block">
             <h1 className="font-display text-[19px] font-bold tracking-wide text-amber-50">PokerLab</h1>
             <div className="hidden text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400 sm:block">
-              Heads-up No-Limit Hold'em
+              {mode === "kuhn" ? "Kuhn poker" : "Heads-up No-Limit Hold'em"}
             </div>
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:contents sm:gap-2.5">
           <div className="surface flex rounded-xl p-0.5 max-sm:ml-auto" role="tablist" aria-label="Mode">
-            {(["play", "train", "history", "progress", "stats", "lab"] as const).map((m) => (
+            {(["play", "train", "history", "progress", "stats", "lab", "kuhn"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -382,6 +384,13 @@ export default function App() {
         <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 pb-5 sm:px-6">
           <Suspense fallback={<div className="surface rounded-2xl p-6 text-slate-400">Loading…</div>}>
             <LabView />
+          </Suspense>
+        </main>
+      )}
+      {mode === "kuhn" && (
+        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 pb-5 sm:px-6">
+          <Suspense fallback={<div className="surface rounded-2xl p-6 text-slate-400">Loading…</div>}>
+            <KuhnView key={store.active.key} token={store.active.token ?? null} link={store.link} />
           </Suspense>
         </main>
       )}

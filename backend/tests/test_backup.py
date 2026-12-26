@@ -39,6 +39,8 @@ def test_a_backup_restores_to_exactly_the_same_progress(db, tmp_path):
         "decisions": 1,
         "hands": 0,
         "decision_log": 0,
+        "kuhn_hands": 0,
+        "kuhn_strategies": 0,
     }
     assert Path(r["file"]).name.startswith("pokerlab-") and r["file"].endswith(".sqlite3.gz")
     before = store.records(profile, 1000)

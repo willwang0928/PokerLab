@@ -57,7 +57,7 @@ backend/pokerlab/
 ├── storage.py        SQLite progress store: profiles (hashed keys), append-only records, integrity checks
 ├── backup.py         verified backups and restoring
 ├── decisions.py      the decision log: rows, training/evaluation split, tendencies, export (docs/decision-data.md)
-├── cfr/              game theory research on Kuhn poker, command line only (docs/cfr.md)
+├── cfr/              Kuhn poker: exact solution, CFR solvers, playable agents, training (docs/cfr.md, docs/kuhn.md)
 └── api/              FastAPI app, schemas, session store, ownership, rate limits, static files and headers
 
 frontend/src/
@@ -65,7 +65,7 @@ frontend/src/
 ├── hooks/useGameSounds.ts  plays table sounds from the same event stream
 ├── components/             Table, Seat, PlayingCard, ChipStack, ChipFlights, ActionBar, HandLog, SettingsMenu, modals,
 │                           EquityPanel, TendenciesPanel, CoachPanel, DecisionDetail, TrainingView, ProgressDashboard, SkillMeter,
-│                           HistoryView, HandReplayer, LeakPanel, AnalyticsView, LabView, LabResults, LabCharts
+│                           HistoryView, HandReplayer, LeakPanel, AnalyticsView, LabView, LabResults, LabCharts, KuhnView, KuhnCharts
 ├── hooks/useLeakReport.ts  the leak report, fetched once and shared by Progress, History and training
 └── lib/                    API client, betting and card helpers, motion timing, sound engine and cues, progress store,
                             skills (skill model, adaptive level, spaced repetition, recommendations),

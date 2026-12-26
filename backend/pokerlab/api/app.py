@@ -41,6 +41,7 @@ from ..storage import (
     default_path,
 )
 from . import ratelimit
+from .kuhn import add_kuhn_routes
 from .owner import require_owner
 from .ratelimit import RateLimiter
 from .schemas import (
@@ -107,6 +108,7 @@ def create_app(
             backups.start()
         yield
         lab_jobs.shutdown()
+        kuhn_runs.shutdown()
         if backups is not None:
             backups.stop()
         # Closing folds the write-ahead log into the database file. (A store passed in
@@ -690,6 +692,8 @@ def create_app(
                 for p in r.players
             ],
         )
+
+    kuhn_runs = add_kuhn_routes(app, lim, _progress, _authed, allow_seed, lab_on)
 
     if static_dir is None:
         static_dir = os.getenv("POKERLAB_STATIC_DIR", "").strip() or None

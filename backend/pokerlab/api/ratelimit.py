@@ -46,6 +46,7 @@ DEFAULT_RULES: dict[str, tuple[int, float]] = {
     "equity": (30, 60),
     "lab_submit": (6, 60),
     "lab_read": (300, 60),  # status polling, list, estimate, CSV
+    "kuhn_compute": (30, 60),  # training runs, comparisons and matches
     "profile_create": (10, 3600),
     "profile": (300, 60),
 }
