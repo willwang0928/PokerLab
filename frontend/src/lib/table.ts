@@ -9,7 +9,7 @@ export const BLINDS: [number, number][] = [
   [10, 20],
   [25, 50],
 ];
-const DIFFICULTIES: Difficulty[] = ["beginner", "intermediate", "advanced"];
+const DIFFICULTIES: Difficulty[] = ["beginner", "intermediate", "advanced", "expert"];
 
 export const DEFAULT_CONFIG: GameConfig = {
   player_name: "You",

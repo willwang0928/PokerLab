@@ -19,6 +19,9 @@ dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
 [tool.setuptools.packages.find]
 include = ["pokerlab*"]
 
+[tool.setuptools.package-data]
+"pokerlab.ai" = ["blueprint.zip"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using `httpx`"]

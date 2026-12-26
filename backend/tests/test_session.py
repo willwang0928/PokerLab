@@ -187,7 +187,7 @@ def test_difficulty_selects_the_opponent_profile():
         assert s.view()["config"]["difficulty"] == level.value
     assert HeadsUpSession(seed=1).view()["config"]["difficulty"] == "intermediate"
     with pytest.raises(ValueError):
-        SessionConfig(difficulty="expert")
+        SessionConfig(difficulty="solver")
 
 
 def _shove_until_called(session, max_hands=200):

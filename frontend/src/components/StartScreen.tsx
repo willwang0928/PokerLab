@@ -8,13 +8,16 @@ export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
   beginner: "Beginner",
   intermediate: "Intermediate",
   advanced: "Advanced",
+  expert: "Expert",
 };
 
 const DIFFICULTY_HINT: Record<Difficulty, string> = {
   beginner: "Plays its own cards: overrates top pair, pays off big bets, chases draws, rarely bluffs.",
   intermediate: "Reads your likely hands from your betting and weighs its equity against the pot odds.",
   advanced:
-    "Picks bets by expected value against the hands you would call with, and reads checks and position. Strong, but not a solver.",
+    "Picks bets by expected value against the hands you would call with, reads checks and position, and adapts to you.",
+  expert:
+    "Plays a balanced strategy learned from millions of hands against itself, in a simplified Hold'em. It does not adapt to you. Not a solver.",
 };
 
 interface Props {
@@ -33,6 +36,7 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, cancelLab
   const [blinds, setBlinds] = useState<[number, number]>([initial.small_blind, initial.big_blind]);
   const [difficulty, setDifficulty] = useState<Difficulty>(initial.difficulty);
   const [adaptive, setAdaptive] = useState(initial.adaptive);
+  const adapts = difficulty === "intermediate" || difficulty === "advanced";
 
   return (
     <Modal labelledBy="start-title" onClose={busy ? undefined : onCancel}>
@@ -106,7 +110,7 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, cancelLab
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 text-[13px] font-medium text-slate-300">Opponent</legend>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {(Object.keys(DIFFICULTY_LABEL) as Difficulty[]).map((d) => (
               <Choice key={d} active={difficulty === d} onClick={() => setDifficulty(d)}>
                 {DIFFICULTY_LABEL[d]}
@@ -119,16 +123,16 @@ export function StartScreen({ initial, busy, error, onStart, onCancel, cancelLab
           <label className="mt-1 flex items-start gap-2.5 text-[13px] text-slate-300">
             <input
               type="checkbox"
-              checked={adaptive && difficulty !== "beginner"}
-              disabled={difficulty === "beginner"}
+              checked={adaptive && adapts}
+              disabled={!adapts}
               onChange={(e) => setAdaptive(e.target.checked)}
               className="mt-0.5 h-4 w-4 accent-amber-300 disabled:opacity-40"
             />
             <span>
               Opponent adapts to your play
               <span className="block text-xs text-slate-400">
-                {difficulty === "beginner"
-                  ? "Beginner never adapts. Your stats are still shown."
+                {!adapts
+                  ? `${DIFFICULTY_LABEL[difficulty]} never adapts. Your stats are still shown.`
                   : difficulty === "intermediate"
                     ? "Learns from your betting at half strength, once it has enough hands."
                     : "Learns from your betting at full strength, once it has enough hands."}

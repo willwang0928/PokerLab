@@ -21,7 +21,9 @@ describe("StartScreen difficulty", () => {
     expect(screen.getByTestId("difficulty-hint")).toHaveTextContent("Plays its own cards");
     fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByTestId("difficulty-hint")).toHaveTextContent("expected value");
-    expect(screen.getByTestId("difficulty-hint")).toHaveTextContent("not a solver");
+    fireEvent.click(screen.getByRole("button", { name: "Expert" }));
+    expect(screen.getByTestId("difficulty-hint")).toHaveTextContent("simplified Hold'em");
+    expect(screen.getByTestId("difficulty-hint")).toHaveTextContent("Not a solver");
   });
 
   it("starts the game with the chosen level", () => {
@@ -45,5 +47,8 @@ describe("StartScreen adaptation toggle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Beginner" }));
     expect(toggle).toBeDisabled();
     expect(screen.getByText(/Beginner never adapts/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expert" }));
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText(/Expert never adapts/)).toBeInTheDocument();
   });
 });

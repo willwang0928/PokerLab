@@ -60,7 +60,7 @@ def test_make_agent_uses_the_level_profile():
         assert agent.profile is PROFILES[level] and agent.name == level.value
     assert make_agent("advanced").profile is ADVANCED
     with pytest.raises(ValueError):
-        make_agent("expert")
+        make_agent("solver")
 
 
 def test_default_agent_is_the_v032_intermediate_opponent():

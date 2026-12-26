@@ -1,6 +1,6 @@
 """The strategies the Simulation Lab can pit against each other.
 
-Every entry wraps an existing agent unchanged: the three difficulty levels (adaptive, as
+Every entry wraps an existing agent unchanged: the difficulty levels (adaptive, as
 played at the table, or with adaptation switched off), the v0.1 heuristic bot, the three
 fixed styles with deliberate leaks used in the adaptation experiments, and a uniformly
 random player.
@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from ..ai.base import Agent
-from ..ai.difficulty import ADVANCED, BEGINNER, INTERMEDIATE
+from ..ai.difficulty import ADVANCED, BEGINNER, INTERMEDIATE, make_agent
 from ..ai.equity_agent import AgentProfile, EquityAgent
 from ..ai.heuristic import HeuristicAgent
 from ..ai.random_agent import RandomAgent
@@ -68,11 +68,23 @@ STRATEGIES: dict[str, Strategy] = {
     s.id: s
     for s in (
         Strategy(
+            "expert",
+            "Expert",
+            "opponent",
+            "Plays a whole-hand strategy learned by self-play on a smaller version of Hold'em. "
+            "Does not adapt. The table's hardest level.",
+            False,
+            20.0,
+            40.0,
+            True,
+            lambda rng: make_agent("expert", rng),
+        ),
+        Strategy(
             "advanced",
             "Advanced",
             "opponent",
             "Chooses bet sizes by expected value against your estimated range, reads checks "
-            "as weakness, and adapts fully to observed tendencies. The table's hardest level.",
+            "as weakness, and adapts fully to observed tendencies.",
             True,
             29.0,
             91.0,

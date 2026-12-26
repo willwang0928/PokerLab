@@ -36,7 +36,8 @@ backend/pokerlab/
 │   ├── preflop.py    169 hand classes, ranking, "top X%" ranges (+ preflop_data.py)
 │   ├── range_model.py  opponent range estimate from public actions
 │   ├── equity_agent.py equity agent, configured by an AgentProfile
-│   ├── difficulty.py Beginner / Intermediate / Advanced profiles, make_agent()
+│   ├── difficulty.py Beginner / Intermediate / Advanced / Expert, make_agent()
+│   ├── blueprint.py  the strategy learned by self-play (blueprint_agent.py plays it)
 │   ├── match.py      duplicate-deal and paired agent-vs-agent evaluation (+ CLI)
 │   ├── player_model.py opponent statistics (VPIP, PFR, fold to bet, ...) from public events
 │   ├── adaptation.py bounded, explained adjustments from those statistics
@@ -87,7 +88,7 @@ Games (`/api/sessions/...`) and Lab experiments (`/api/lab/experiments...`) belo
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check, including whether progress storage is available |
-| `POST` | `/api/sessions` | Create a match (`starting_stack`, `small_blind`, `big_blind`, `player_name`, `difficulty` = `beginner`\|`intermediate`\|`advanced`, `adaptive`; `seed` only when the server sets `POKERLAB_ALLOW_SEED`) |
+| `POST` | `/api/sessions` | Create a match (`starting_stack`, `small_blind`, `big_blind`, `player_name`, `difficulty` = `beginner`\|`intermediate`\|`advanced`\|`expert`, `adaptive`; `seed` only when the server sets `POKERLAB_ALLOW_SEED`) |
 | `GET` | `/api/sessions/{id}` | Current state (from the human's point of view) |
 | `POST` | `/api/sessions/{id}/hands` | Deal the next hand |
 | `POST` | `/api/sessions/{id}/actions` | `{"action": "fold"\|"check"\|"call"\|"bet"\|"raise"\|"all_in", "amount"?: raise-to total}` |

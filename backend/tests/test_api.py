@@ -148,11 +148,11 @@ def test_equity_endpoint_validates_input(client, body, status):
 
 
 def test_create_session_accepts_difficulty(client):
-    for level in ("beginner", "intermediate", "advanced"):
+    for level in ("beginner", "intermediate", "advanced", "expert"):
         r = client.post("/api/sessions", json={"difficulty": level})
         assert r.status_code == 201
         assert r.json()["state"]["config"]["difficulty"] == level
     assert client.post("/api/sessions", json={}).json()["state"]["config"]["difficulty"] == (
         "intermediate"
     )
-    assert client.post("/api/sessions", json={"difficulty": "expert"}).status_code == 422
+    assert client.post("/api/sessions", json={"difficulty": "solver"}).status_code == 422

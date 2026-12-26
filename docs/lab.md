@@ -35,7 +35,8 @@ Every strategy is an existing PokerLab agent, used unchanged.
 
 | id | name | what it is | adapts | time per hand |
 |---|---|---|---|---|
-| `advanced` | Advanced | Expected-value bet sizing against an estimated range, reads checks; the table's hardest level | yes, fully | ~30 / ~90 ms |
+| `expert` | Expert | Whole-hand strategy learned by self-play ([`opponents.md`](opponents.md)); the table's hardest level | no | ~20 / ~40 ms |
+| `advanced` | Advanced | Expected-value bet sizing against an estimated range, reads checks | yes, fully | ~30 / ~90 ms |
 | `advanced_fixed` | Advanced, fixed | The same with adaptation off | no | ~30 / ~90 ms |
 | `intermediate` | Intermediate | Range estimate from actions, equity against pot odds | yes, at half strength | ~14 / ~30 ms |
 | `intermediate_fixed` | Intermediate, fixed | The same with adaptation off | no | ~14 / ~30 ms |

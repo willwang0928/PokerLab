@@ -10,6 +10,8 @@ with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 | Hold'em trainer, coach, history, analytics, Lab, Mac app | 0.1 to 0.5 | See the changelog |
 | Decision log | PR #1, [`decision-data.md`](decision-data.md) | Every decision saved before the reply; training and evaluation split; export; daily backups (schema 3) |
 | CFR research | PR #1, [`cfr.md`](cfr.md) | Exact Kuhn solution; five CFR variants measured against it |
+| Startup and presentation | PR #3 | Loading screen, main menu, match statistics, bet sizes by street |
+| Expert opponent | PR #4, [`opponents.md`](opponents.md) | A strategy learned by self-play; beats every earlier level in the Lab |
 | Playable Kuhn agents | PR #2, [`kuhn.md`](kuhn.md) | Play, train, save, compare; Kuhn decisions in the log (schema 4) |
 
 ## Findings to build on
@@ -18,19 +20,23 @@ with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 * Head-to-head results do not measure quality; exploitability does. Report both.
 * An equilibrium wins less from weak players than a strategy aimed at them.
 * Small edges need very many hands, so use exact values where the game allows it.
+* Solving single streets during play did not measurably beat Advanced; learning the whole hand
+  offline did, and it is faster at the table.
+* Test a new opponent against odd play too. A win over Advanced hid that the first Expert called
+  absurd raises with weak hands.
 * Texas Hold'em equities and coaching remain estimates. None of this makes them optimal.
 
 ## Next, in this order
 
 Priorities set by the user on 2026-12-26: Hold'em first.
 
-1. **Startup and presentation.** Loading screen, main menu, match statistics, bet sizes. Done;
-   see the changelog.
-2. **Stronger Hold'em opponents.** Benchmark, find weaknesses, improve, and confirm on fresh
-   seeds in the Lab. In progress on its own branch.
-3. **Persistent, personal learning.** Carry the opponent's model of the player across sessions
+1. **Persistent, personal learning.** Carry the opponent's model of the player across sessions
    (Bayesian, from the decision log's training split, checked on the evaluation split), and
    coaching that says which recommendations are exact and which are estimates.
+2. **An opponent that does both.** Start from Expert's strategy and lean towards what the player
+   model has established, in proportion to the evidence. Keep it only if it measures better
+   against weak styles without losing to Advanced or Expert.
+3. **Gameplay audit, continued.** Several full matches in the app itself, with sound.
 4. **Later, once the core game is strong:** Leduc poker (the solvers work on any `Game` in
    `cfr/tree.py`), other formats, advanced solvers, reinforcement learning scored by exact
    exploitability where that exists.
