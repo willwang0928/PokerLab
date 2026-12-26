@@ -537,3 +537,17 @@ describe("leak workflow (v0.4.4)", () => {
     expect(scenarioUrls.at(-1)).toContain("focus=river");
   });
 });
+
+describe("Kuhn poker", () => {
+  it("can be opened from the start screen, which covers the tabs", async () => {
+    mockFetch((url) => {
+      if (url.endsWith("/api/kuhn/info")) return new Response(JSON.stringify({ detail: "Not now" }), { status: 503 });
+      throw new Error(`unexpected ${url}`);
+    });
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Play Kuhn poker against trained agents" }));
+    expect(await screen.findByText("Not now")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Kuhn", selected: true })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Take a seat" })).toBeNull());
+  });
+});

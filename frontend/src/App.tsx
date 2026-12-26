@@ -495,6 +495,7 @@ export default function App() {
             // There is nothing to go back to once the server has lost the game.
             onCancel={state && game.error?.kind !== "expired" ? () => setShowSetup(false) : undefined}
             onTrain={() => setMode("train")}
+            onKuhn={() => setMode("kuhn")}
           />
         )}
         {gameOver && !showSetup && state && mode === "play" && (
