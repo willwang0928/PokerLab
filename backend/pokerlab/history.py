@@ -34,6 +34,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from . import __version__
 from .ai.preflop import hand_class, percentile
 from .cards import parse_cards
 from .equity import calculate_equity
@@ -187,6 +188,7 @@ def build_record(
             public[i]["decision"] = k
     return {
         "v": RECORD_VERSION,
+        "app_version": __version__,  # whose coach made the estimates
         "id": record_id(session_id, hand_number),
         "t": float(t_ms),
         "session": session_id,

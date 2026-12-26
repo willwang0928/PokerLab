@@ -59,6 +59,7 @@ final class Server {
             "POKERLAB_DATA_DIR": dataDir.path,
             "POKERLAB_CORS_ORIGINS": "",
             "POKERLAB_EXIT_WITH_STDIN": "1",
+            "POKERLAB_AUTO_BACKUP_HOURS": "24",
             "POKERLAB_ACCESS_LOG": "0",
         ]
         process.standardInput = lifeline

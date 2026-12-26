@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, profileApi } from "../lib/api";
+import { ApiError, profileApi, setPlayProfile } from "../lib/api";
 import { clearPendingHands, flushHands, HANDS_PREFIX, pendingHands, queueHand } from "../lib/hands";
 import type { HandRecord } from "../types";
 import type { Progress } from "../lib/progress";
@@ -71,6 +71,7 @@ export function useProgressStore(): ProgressStore {
   const [notices, setNotices] = useState<Notice[]>(initial.notices);
   const [storageError, setStorageError] = useState<StorageError | null>(initial.error);
   const active = profiles.profiles.find((p) => p.key === profiles.active) ?? profiles.profiles[0];
+  useEffect(() => setPlayProfile(active.token), [active.token]);
   const [syncState, setSyncState] = useState<SyncState>(active.token ? { status: "syncing" } : { status: "local" });
   const [handsWaiting, setHandsWaiting] = useState(() => pendingHands(active.key, initial.doc.epoch).length);
   const [handsVersion, setHandsVersion] = useState(0);

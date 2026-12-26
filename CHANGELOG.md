@@ -5,6 +5,14 @@ have changed the numbers or behaviour.
 
 ## 0.5.0 — AI Simulation Lab and public hosting (not yet released)
 
+**Decision data** ([`docs/decision-data.md`](docs/decision-data.md))
+- Every decision is saved as it is made, with what the player could see and the legal options, including in hands that are never finished. Saved hands from before are added when the database is first opened (schema 3; older versions cannot open it afterwards).
+- Training and evaluation data are separated by session; results are kept apart from decisions. Export from Progress or the command line.
+- The Mac app now backs up daily when used, keeps 14 backups instead of 5, and closes its database cleanly on quitting.
+
+**Game theory research** ([`docs/cfr.md`](docs/cfr.md))
+- Kuhn poker solved exactly, and five variants of counterfactual regret minimisation measured against the solution. Command line only; the opponents do not use it.
+
 **Simulation Lab** ([`docs/lab.md`](docs/lab.md))
 - A **Lab** tab and `python -m pokerlab.lab`: ten strategies (the three opponent levels, two of them also without adaptation, the v0.1 bot, three fixed styles, a random player) in head-to-heads, mirror matches and round robins of three to six.
 - **Duplicate dealing:** each deal is played at two tables with the seats swapped. Measured on the same hands, worth 1.0× (against a random player) to 4.9× (Intermediate against its non-adaptive twin) as many ordinary hands.

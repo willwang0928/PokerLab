@@ -140,6 +140,8 @@ hosting comparison. Students can host it for $0:
 | | |
 |---|---|
 | [`docs/lab.md`](docs/lab.md) | Simulation Lab: protocol, statistics, validation, limitations |
+| [`docs/decision-data.md`](docs/decision-data.md) | Decision log: what is recorded, reliability, export, training and evaluation data |
+| [`docs/cfr.md`](docs/cfr.md) | Game theory research: Kuhn poker and counterfactual regret minimisation |
 | [`docs/calibration.md`](docs/calibration.md) | How the coach's verdicts and leak detection were tested |
 | [`docs/mac-app.md`](docs/mac-app.md) | The Mac app: installing, updating, where progress is kept |
 | [`docs/operations.md`](docs/operations.md) | Server setup, updates, rollback, monitoring, backups |

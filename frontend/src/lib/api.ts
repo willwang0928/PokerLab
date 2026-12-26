@@ -65,6 +65,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+let playToken: string | null = null;
+
+/** The profile whose decision log receives the moves made at the table (``null``: none yet;
+ * those decisions are filled in when the finished hand is saved). */
+export function setPlayProfile(token: string | null | undefined): void {
+  playToken = token ?? null;
+}
+
 export const api = {
   createSession: (config: GameConfig) =>
     request<PlayResponse>("/api/sessions", { method: "POST", body: JSON.stringify(config) }),
@@ -76,6 +84,7 @@ export const api = {
   act: (sessionId: string, action: ActionType, amount?: number) =>
     request<PlayResponse>(`/api/sessions/${sessionId}/actions`, {
       method: "POST",
+      ...(playToken ? { headers: { Authorization: `Bearer ${playToken}` } } : {}),
       body: JSON.stringify(amount === undefined ? { action } : { action, amount }),
     }),
 };
@@ -108,6 +117,17 @@ export interface ServerProfile {
   created_at: number;
   updated_at: number;
   counts?: { answers: number; decisions: number; hands?: number };
+}
+
+export interface DecisionLog {
+  decisions: number;
+  hands: number;
+  unfinished_hands: number;
+  training: number;
+  evaluation: number;
+  bytes: number;
+  limit: number;
+  full: boolean;
 }
 
 export interface UploadResult {
@@ -148,6 +168,14 @@ export const profileApi = {
     if (filters.last) q.set("last", String(filters.last));
     const qs = q.toString();
     return request<AnalyticsReport>(`/api/profile/analytics${qs ? `?${qs}` : ""}`, authed(token));
+  },
+  /** What the decision log holds. */
+  decisionLog: (token: string) => request<DecisionLog>("/api/profile/decisions", authed(token)),
+  /** All decision data as a zip file. */
+  exportDecisions: async (token: string): Promise<Blob> => {
+    const res = await send("/api/profile/decisions/export", authed(token));
+    if (!res.ok) throw new ApiError(`Request failed (${res.status})`, res.status);
+    return res.blob();
   },
   hand: (token: string, id: string) =>
     request<{ record: HandRecord; frames: HandFrame[] }>(`/api/profile/hands/${encodeURIComponent(id)}`, authed(token)),

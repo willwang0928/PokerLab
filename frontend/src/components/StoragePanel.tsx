@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { DecisionLogPanel } from "./DecisionLogPanel";
 import type { ProgressStore } from "../hooks/useProgressStore";
 import { quarantined } from "../lib/store";
 
@@ -10,8 +11,9 @@ function since(t: number, now: number): string {
   return `${Math.round(s / 86400)} days ago`;
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+function download(name: string, data: string | Blob) {
+  const blob = typeof data === "string" ? new Blob([data], { type: "application/json" }) : data;
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -260,6 +262,7 @@ export function StoragePanel({ store, now = Date.now() }: { store: ProgressStore
           </button>
         )}
       </div>
+      {store.active.token && <DecisionLogPanel token={store.active.token} version={store.handsVersion} save={download} />}
       {quarantined().length > 0 && (
         <p className="mt-1 text-[11px] text-slate-400">Unreadable records are included in exports under "unreadable".</p>
       )}
