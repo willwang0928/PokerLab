@@ -61,7 +61,7 @@ HAND_MIN_INTERVAL = 10  # hands of one class needed before its interval is shown
 TREND_MIN_HALF = 50  # hands needed in each half before comparing them
 MAX_POINTS = 1200  # bankroll graph points sent to the client
 PRECISION_TARGET = 10.0  # bb/100: "hands needed for ±10 bb/100"
-DIFFICULTIES = ("beginner", "intermediate", "advanced")
+DIFFICULTIES = ("beginner", "intermediate", "advanced", "expert")
 POSITIONS = ("button", "big blind")
 
 

@@ -101,7 +101,7 @@ export interface PlayResponse {
   steps: Step[];
 }
 
-export type Difficulty = "beginner" | "intermediate" | "advanced";
+export type Difficulty = "beginner" | "intermediate" | "advanced" | "expert";
 
 export interface GameConfig {
   starting_stack: number;

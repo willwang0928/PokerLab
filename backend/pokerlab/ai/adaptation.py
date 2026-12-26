@@ -257,6 +257,11 @@ def adaptation_policy(difficulty: str, enabled: bool = True) -> str:
     """How a difficulty level uses the player model, in one sentence."""
     if difficulty == "beginner":
         return "Beginner does not track your play. Your stats are shown for your own review."
+    if difficulty == "expert":
+        return (
+            "Expert plays one balanced strategy and does not adjust to you. Your stats are "
+            "shown for your own review."
+        )
     if not enabled:
         return "Adaptation is switched off for this game. Your stats are still tracked."
     n = int(MIN_OPPORTUNITIES)

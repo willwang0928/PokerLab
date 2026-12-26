@@ -404,7 +404,7 @@ def test_analytics_api_reports_saved_hands_and_refreshes_after_uploads(client):
 
 def test_analytics_api_validates_its_filters(client):
     h = auth(client)
-    assert client.get("/api/profile/analytics?difficulty=expert", headers=h).status_code == 422
+    assert client.get("/api/profile/analytics?difficulty=solver", headers=h).status_code == 422
     assert client.get("/api/profile/analytics?last=0", headers=h).status_code == 422
 
 

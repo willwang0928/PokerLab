@@ -5,6 +5,11 @@ have changed the numbers or behaviour.
 
 ## 0.5.0 — AI Simulation Lab and public hosting (not yet released)
 
+**Expert opponent** ([`docs/opponents.md`](docs/opponents.md))
+- A fourth level that plays a whole-hand strategy learned by self-play (Monte Carlo CFR on a smaller version of Hold'em). In the Simulation Lab it beats Advanced by 22.6 bb/100 (95% interval 6.1 to 39.1, 20,000 hands) and every other strategy tested.
+- It does not adapt, and wins less than Advanced from players who call too much.
+- The training program, its method and how to repeat it are in `research/blueprint`.
+
 **Startup and presentation**
 - The Mac app opens with a loading screen whose bar follows the real startup steps, then fades into the game. Startup problems appear there with **Try Again**, instead of in an alert.
 - A main menu: sit down at once with your last table settings (now remembered), return to a match in progress, or open any other part of PokerLab. The logo opens it at any time.

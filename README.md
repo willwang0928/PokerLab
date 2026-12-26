@@ -61,7 +61,9 @@ Settings are optional ([`.env.example`](.env.example)). Progress is saved in
 ## How to play
 
 1. **Take a seat** on the main menu, or first choose the opponent, stack and blinds.
-   Beginner calls too much; Intermediate weighs its odds; Advanced also sizes its bets.
+   Beginner calls too much; Intermediate weighs its odds; Advanced also sizes its bets
+   and adapts to you; Expert plays a strategy it learned from millions of hands against itself
+   ([how, and how strong](docs/opponents.md)).
 2. You and the opponent each get two private cards. Five shared cards follow: three (the
    flop), one (the turn), one (the river), with a round of betting before the flop and
    after each. The best five-card hand wins, or the last player who has not folded.
