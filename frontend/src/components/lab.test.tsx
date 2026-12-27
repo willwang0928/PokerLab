@@ -26,6 +26,7 @@ function mockApi(over: Partial<Record<string, unknown>> = {}) {
     get: vi.fn().mockResolvedValue(H2H),
     list: vi.fn().mockResolvedValue({ experiments: [] }),
     cancel: vi.fn().mockResolvedValue({ ...RUNNING, status: "cancelled" }),
+    resume: vi.fn().mockResolvedValue(RUNNING),
     deals: vi.fn().mockResolvedValue(new Blob(["a,b,session\n"], { type: "text/csv" })),
     ...over,
   };
@@ -140,6 +141,30 @@ describe("Simulation Lab", () => {
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     await waitFor(() => expect(localStorage.getItem("pokerlab.lab.job")).toBeNull());
     expect(screen.queryByTestId("lab-job")).toBeNull();
+  });
+
+  it("resumes an interrupted experiment without showing results early, or discards it", async () => {
+    const cut = { ...RUNNING, status: "interrupted", resumable: true, report: null, matchups: RUNNING.matchups.map((m) => ({ ...m, live: undefined })) };
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(cut.id));
+    const api = mockApi({ get: vi.fn().mockResolvedValueOnce(cut).mockResolvedValue(H2H) });
+    const first = render(<LabView api={api} pollMs={10} />);
+    expect(await screen.findByTestId("lab-interrupted")).toHaveTextContent(/same result as an uninterrupted run/);
+    expect(screen.getByTestId("lab-status")).toHaveTextContent("Interrupted");
+    expect(screen.queryByTestId("lab-live")).toBeNull();
+    expect(screen.getByTestId("lab-job")).not.toHaveTextContent(/bb\/100/);
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("lab-status")).toHaveTextContent("Done"));
+    expect(api.resume).toHaveBeenCalledWith(cut.id);
+    first.unmount();
+
+    localStorage.setItem("pokerlab.lab.job", JSON.stringify(cut.id));
+    const old = mockApi({ get: vi.fn().mockResolvedValue({ ...cut, resumable: false }) });
+    render(<LabView api={old} pollMs={10} />);
+    expect(await screen.findByTestId("lab-interrupted")).toHaveTextContent(/two versions cannot be mixed/);
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByTestId("lab-job")).toBeNull());
+    expect(old.cancel).toHaveBeenCalledWith(cut.id);
   });
 
   it("warns before running an experiment longer than the server allows", async () => {

@@ -9,6 +9,8 @@ have changed the numbers or behaviour.
 - An interrupted match can be continued. After a crash, a restart or quitting, the menu offers **Continue your match** with the same chips, button and settings, from the last finished hand. The hand in play is void.
 - Intermediate and Advanced start a new match from what your saved hands show about you, at half weight and under the same minimum evidence ([`docs/opponents.md`](docs/opponents.md)). Not measured to be stronger. Expert is unchanged.
 - Fixed: a move made about five seconds after the last one could fail with "Can't reach the PokerLab server", because the server closed idle connections after exactly that long.
+- Simulation Lab experiments and Kuhn training runs survive a restart: resume them with the identical result, or discard them ([`docs/lab.md`](docs/lab.md#interruptions)). `python -m pokerlab.lab --checkpoint FILE` does the same on the command line.
+- The Mac app records in `app.log` when and why it opened and closed.
 - The README now leads with the research question, methods and results; Expert's results are checked for multiple comparisons.
 
 **Expert opponent** ([`docs/opponents.md`](docs/opponents.md))

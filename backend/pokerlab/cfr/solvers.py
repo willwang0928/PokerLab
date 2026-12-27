@@ -66,6 +66,25 @@ class Solver:
             self.step()
         return self
 
+    def state(self) -> dict:
+        """Everything that changes while it runs, as JSON values (floats keep every bit)."""
+        return {
+            "t": self.t,
+            "touched": self.touched,
+            "regrets": [list(r) for r in self.regrets],
+            "sums": [list(r) for r in self.sums],
+        }
+
+    def restore(self, state: dict) -> None:
+        """Continue from a :meth:`state` of the same solver on the same tree."""
+        shape = [len(i.actions) for i in self.tree.infosets]
+        regrets = [[float(x) for x in r] for r in state["regrets"]]
+        sums = [[float(x) for x in r] for r in state["sums"]]
+        if [len(r) for r in regrets] != shape or [len(r) for r in sums] != shape:
+            raise ValueError("this state belongs to another game")
+        self.regrets, self.sums = regrets, sums
+        self.t, self.touched = int(state["t"]), int(state["touched"])
+
     def current(self) -> list[list[float]]:
         return [regret_matching(r) for r in self.regrets]
 
@@ -139,7 +158,17 @@ class FullCFR(Solver):
 class SampledSolver(Solver):
     def __init__(self, tree, initial_regrets=None, *, seed: int = 0):
         super().__init__(tree, initial_regrets)
-        self.random = random.Random(seed).random
+        self._rng = random.Random(seed)
+        self.random = self._rng.random
+
+    def state(self) -> dict:
+        version, numbers, gauss = self._rng.getstate()
+        return {**super().state(), "rng": [version, list(numbers), gauss]}
+
+    def restore(self, state: dict) -> None:
+        version, numbers, gauss = state["rng"]
+        self._rng.setstate((version, tuple(numbers), gauss))
+        super().restore(state)
 
     def pick(self, probs: list[float]) -> int:
         """Sample an index (tests replace this to enumerate every outcome)."""

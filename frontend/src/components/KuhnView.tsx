@@ -124,7 +124,7 @@ export function KuhnView({ token, link, api = kuhnApi, pollMs = 300 }: Props) {
         <Train api={api} info={info} run={run} saved={saved} token={token} link={link} onSaved={loadSaved}
           onRun={(r) => {
             setRun(r);
-            remember(RUN_KEY, r.id);
+            remember(RUN_KEY, r?.id ?? null);
           }}
           onPlay={(ref) => {
             setOpponent(ref);
@@ -403,7 +403,7 @@ function Train({ api, info, run, saved, token, link, onRun, onSaved, onPlay }: {
   saved: KuhnStrategy[];
   token: string | null;
   link: () => Promise<void>;
-  onRun: (r: KuhnRun) => void;
+  onRun: (r: KuhnRun | null) => void;
   onSaved: () => Promise<void>;
   onPlay: (ref: string) => void;
 }) {
@@ -488,10 +488,28 @@ function Train({ api, info, run, saved, token, link, onRun, onSaved, onPlay }: {
               {run.algorithm}, {num(run.iterations)} iterations
             </h3>
             <span className="text-xs text-slate-400" role="status">
-              {{ queued: "Waiting…", running: "Training…", done: "Finished", stopped: "Stopped early; the checkpoints it reached are complete", failed: "Failed" }[run.status]}
+              {{ queued: "Waiting…", running: "Training…", done: "Finished", stopped: "Stopped early; the checkpoints it reached are complete", failed: "Failed",
+                interrupted: run.resumable ? "Interrupted when PokerLab closed" : "Interrupted, and PokerLab was updated since: discard it and train again",
+                discarded: "Discarded" }[run.status]}
             </span>
             <span className="ml-auto flex items-center gap-2 text-xs">
               {note && <span className="text-emerald-300">{note}</span>}
+              {run.status === "interrupted" && (
+                <>
+                  {run.resumable && (
+                    <button type="button" className="btn-gold rounded-lg px-3 py-1.5 font-semibold" disabled={busy} onClick={() => void guard(async () => onRun(await api.resume(run.id)))}>
+                      Resume
+                    </button>
+                  )}
+                  <button type="button" className="btn-dark rounded-lg px-3 py-1.5 font-semibold" disabled={busy}
+                    onClick={() => void guard(async () => {
+                      await api.stop(run.id);
+                      onRun(null);
+                    })}>
+                    Discard
+                  </button>
+                </>
+              )}
               {ACTIVE(run) ? (
                 <button type="button" className="btn-dark rounded-lg px-3 py-1.5 font-semibold" onClick={() => void guard(async () => onRun(await api.stop(run.id)))}>
                   Stop

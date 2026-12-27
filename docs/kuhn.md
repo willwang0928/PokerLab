@@ -18,7 +18,8 @@ higher card wins at showdown. Results are in antes.
   or 500,000 sampled, at most 60 seconds). Checkpoints at 1, 2, 5, 10, 20, 50, ... show
   exploitability, game value, nodes visited and time. Each one is a playable agent.
 * **Save** a run. All its checkpoints are kept in your profile (up to 100 runs) and are part of
-  backups. A run that is not saved is lost when the server restarts.
+  backups. An unsaved run is kept for up to 30 days
+  (the last 10). One cut off by a restart can be resumed, with identical strategies, or discarded.
 * **Compare** up to eight agents: exact winnings against each other, exploitability, and how
   often each bets in every situation. **Matches** simulate hands beside the exact answer.
 

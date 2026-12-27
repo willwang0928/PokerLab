@@ -6,7 +6,7 @@ import type { LabConfig, LabEstimate, LabInfo, LabJob, LabJobSummary, LabStrateg
 import { TrajectoryChart } from "./LabCharts";
 import { MatchupDetail, RoundRobin } from "./LabResults";
 
-type Api = Pick<typeof labApi, "info" | "estimate" | "submit" | "get" | "list" | "cancel" | "deals">;
+type Api = Pick<typeof labApi, "info" | "estimate" | "submit" | "get" | "list" | "cancel" | "resume" | "deals">;
 
 const FORM_KEY = "pokerlab.lab.form";
 const JOB_KEY = "pokerlab.lab.job";
@@ -56,6 +56,7 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
   const [recent, setRecent] = useState<LabJobSummary[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [pair, setPair] = useState<[string, string] | null>(null);
+  const [polls, setPolls] = useState(0); // counts resumes, each of which starts polling again
 
   const loadInfo = useCallback(async () => {
     setInfoError(null);
@@ -146,7 +147,7 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
       } catch (e) {
         if (!live) return;
         if (e instanceof ApiError && e.status === 404) {
-          // The server restarted (experiments live in memory).
+          // Discarded, or too old to be kept.
           setJobId(null);
           setJob(null);
           return;
@@ -160,7 +161,7 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
       live = false;
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [api, jobId, pollMs, loadRecent]);
+  }, [api, jobId, pollMs, loadRecent, polls]);
 
   const run = async (c: LabConfig | null = config) => {
     if (!c) return;
@@ -183,6 +184,30 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
     if (!job) return;
     try {
       setJob(await api.cancel(job.id));
+    } catch (e) {
+      setJobError(errorText(e));
+    }
+  };
+
+  const resume = async () => {
+    if (!job) return;
+    setJobError(null);
+    try {
+      setJob(await api.resume(job.id));
+      setPolls((n) => n + 1);
+      void loadRecent();
+    } catch (e) {
+      setJobError(errorText(e));
+    }
+  };
+
+  const discard = async () => {
+    if (!job) return;
+    setJobError(null);
+    try {
+      await api.cancel(job.id);
+      setJobId(null);
+      void loadRecent();
     } catch (e) {
       setJobError(errorText(e));
     }
@@ -239,6 +264,8 @@ export function LabView({ api = labApi, pollMs = 1000 }: Props) {
           pair={pair}
           onPair={setPair}
           onCancel={() => void cancel()}
+          onResume={() => void resume()}
+          onDiscard={() => void discard()}
           onRerun={(seed) => {
             const c = { ...job.config, seed: seed ?? job.config.seed };
             setForm({ ...c, strategies: c.strategies[0] === c.strategies[1] && c.strategies.length === 2 ? [c.strategies[0]] : c.strategies });
@@ -460,6 +487,8 @@ function Experiment({
   pair,
   onPair,
   onCancel,
+  onResume,
+  onDiscard,
   onRerun,
   onDownload,
 }: {
@@ -467,10 +496,13 @@ function Experiment({
   pair: [string, string] | null;
   onPair: (p: [string, string]) => void;
   onCancel: () => void;
+  onResume: () => void;
+  onDiscard: () => void;
   onRerun: (seed?: number) => void;
   onDownload: () => void;
 }) {
   const active = ACTIVE(job.status);
+  const interrupted = job.status === "interrupted";
   const report = job.report;
   const rr = report?.round_robin ?? null;
   const labels: Record<string, string> = {};
@@ -503,6 +535,17 @@ function Experiment({
               <button type="button" className="btn-dark rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={onCancel}>
                 Stop
               </button>
+            ) : interrupted ? (
+              <>
+                {job.resumable && (
+                  <button type="button" className="btn-gold rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={onResume}>
+                    Resume
+                  </button>
+                )}
+                <button type="button" className="btn-dark rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={onDiscard}>
+                  Discard
+                </button>
+              </>
             ) : (
               <>
                 <button type="button" className="btn-dark rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => onRerun(newSeed())}
@@ -532,6 +575,18 @@ function Experiment({
             </div>
           </div>
         )}
+        {interrupted && (
+          <p role="status" className="mt-3 max-w-3xl text-sm text-slate-300" data-testid="lab-interrupted">
+            {job.resumable ? (
+              <>
+                PokerLab closed while this was running. {count(p.hands_done)} of {count(p.total_hands)} hands are saved. Resuming plays only the
+                missing ones and gives the same result as an uninterrupted run. Results appear once it is complete.
+              </>
+            ) : (
+              "PokerLab was updated while this was unfinished. Results of two versions cannot be mixed, so discard it and run it again."
+            )}
+          </p>
+        )}
         {job.status === "failed" && (
           <p role="alert" className="mt-3 text-sm text-orange-100">
             The experiment failed: {job.error}
@@ -549,7 +604,7 @@ function Experiment({
           </p>
         )}
 
-        {job.matchups.length > 1 && (
+        {job.matchups.length > 1 && !interrupted && (
           <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-3" data-testid="lab-matchups">
             {job.matchups.map((m) => (
               <li key={`${m.a}|${m.b}`} className="flex items-center gap-2 tabular-nums">
@@ -583,7 +638,7 @@ function Experiment({
           </div>
         )}
 
-        {!active && (
+        {!active && !interrupted && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
             <span>{report?.complete === false ? "Run the full planned experiment:" : "Reproduce exactly:"}</span>
             <code className="rounded bg-black/30 px-2 py-1 font-mono text-[11px] text-slate-200" data-testid="lab-cli">
@@ -611,7 +666,7 @@ function Experiment({
 }
 
 function StatusChip({ status, cached }: { status: LabJob["status"]; cached: boolean }) {
-  const text = { queued: "Queued", running: "Running", done: cached ? "Done (cached)" : "Done", cancelled: "Stopped", failed: "Failed" }[status];
+  const text = { queued: "Queued", running: "Running", done: cached ? "Done (cached)" : "Done", cancelled: "Stopped", failed: "Failed", interrupted: "Interrupted", discarded: "Discarded" }[status];
   const tone =
     status === "done"
       ? "bg-emerald-500/15 text-emerald-100 ring-emerald-400/30"
@@ -639,13 +694,13 @@ function Recent({ recent, current, onOpen }: { recent: LabJobSummary[]; current:
               <span className="font-semibold">{configTitle(r.labels)}</span>
               <span className="text-slate-500">{configLine(r.config)}</span>
               <span className="ml-auto text-slate-500">
-                {r.status === "running" ? `${Math.round(r.progress.fraction * 100)}%` : r.status}
+                {r.status === "running" || r.status === "interrupted" ? `${r.status === "interrupted" ? "interrupted at " : ""}${Math.round(r.progress.fraction * 100)}%` : r.status}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[11px] text-slate-500">Kept on the server until it restarts; any experiment can be recreated from its seed.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Your last 10 are kept for up to 30 days; any experiment can be recreated from its seed.</p>
     </section>
   );
 }

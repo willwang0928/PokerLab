@@ -9,8 +9,8 @@ The final stabilization pass is done and development has stopped. **Do not start
 development, training runs, experiments or infrastructure work unless the user asks for it.**
 Nothing is half-finished.
 
-* PRs #1 to #5 are merged into `main`. No other work is open.
-* `/Applications/PokerLab.app` is built from that code. Database schema 4 (unchanged by PR #5).
+* PRs #1 to #6 are merged into `main`. No other work is open.
+* `/Applications/PokerLab.app` is built from that code. Database schema 4 (unchanged by PRs #5 and #6).
 * Opponents: Beginner, Intermediate and Advanced (adapt, and start from the player's saved
   hands), Expert (a fixed benchmark).
 * Saved progress, daily backups and earlier versions of the app are in
@@ -23,17 +23,35 @@ Nothing is half-finished.
 | Rules | 1,433 hands in full matches at all four levels: chips conserved, stakes and winner recomputed from the cards, button, bet limits, saved records replayed | No fault found |
 | Hidden cards | Every view and event sent during those hands, and saved records of folded hands | No leak found |
 | Connection | Fast play in the app itself | **Bug fixed:** the server hung up after 5 idle seconds, so a move at that moment could fail |
-| Crash and restart | App force-killed four times, once in a hand | Database intact. **New:** the match continues from the last finished hand. One relaunch closed again by itself; three repeats did not, and no cause was found |
+| Crash and restart App force-killed four times, once in a hand | Database intact. **New:** the match continues from the last finished hand
 | Equity, expected value, CFR, exploitability, inference | Code read again; existing tests against exact answers, a linear program and known tables | No fault found |
 | Expert's claims | Holm correction over its ten benchmark results | Nine hold at 5%; the lead over Advanced at 50 big blinds is not established |
+
+### The reliability pass after it (PR #6)
+
+* **Runs survive restarts.** Lab experiments and Kuhn training runs are saved as they go in
+  `runs.sqlite3`, beside the progress database and never in it. An interrupted one can be resumed
+  or discarded; the result is identical to an uninterrupted run (tested for every algorithm, for
+  duplicate, standard, round robin and learning experiments, and after killing a real server). No
+  win rate is shown before the planned sample is complete. A run is not continued by another
+  version of the code. Method: [`lab.md`](lab.md#interruptions).
+* **The app that closed after a forced quit had been closed by a click.** The macOS log of
+  2026-12-26 19:50:39 shows a mouse click on the window's close button, then a normal quit with
+  exit code 0. No crash, no port or database problem, and nothing to fix. It looked unexplained
+  because the app did not record why it closed, and because the first log searches used zsh's own
+  `log` command by mistake. It now writes `app.log`, and CI force-quits and reopens three times.
+* **Docker job.** The test stack no longer binds ports 80 and 443; the real port settings are
+  checked without binding. What held port 443 on some runners was never seen. Images are
+  downloaded first, and only passing registry errors are tried again, at most three times. A
+  step in the Dockerfile that would have hidden a failed installation was corrected.
 
 ### What cannot be recovered or is not known
 
 * A hand in play when the app stops is void: its cards exist only in the server's memory. The
   match continues without it, so quitting in a losing hand takes it back.
-* Lab experiments and Kuhn training runs live in memory. They are not resumed after a restart,
-  but the same settings and seed give the same result again. Kuhn runs take at most a minute.
-  Learning Expert's strategy (about 40 minutes) has no checkpoints either.
+* A Lab session or about a second of training in progress when the app stops is computed again. A
+  run that was stopped on purpose is final. After an update of PokerLab an unfinished run can
+  only be started again. Learning Expert's strategy (about 40 minutes) has no checkpoints.
 * Whether remembering the player makes an opponent stronger has not been measured.
 * Expert's distance from an equilibrium of Hold'em is unknown, and no result here is about
   strong human players.
@@ -48,6 +66,7 @@ Nothing is half-finished.
 | Startup and presentation | PR #3 | Loading screen, main menu, match statistics, bet sizes by street |
 | Expert opponent | PR #4, [`opponents.md`](opponents.md) | A strategy learned by self-play; beats every earlier level in the Lab at 100 big blinds; its lead over Advanced at 50 is not established |
 | Final stabilization | PR #5 | Connection fix, continuing a match, opponents that remember, README |
+| Reliability | PR #6 | Resumable experiments and training, app log, steadier Docker job |
 | Playable Kuhn agents | PR #2, [`kuhn.md`](kuhn.md) | Play, train, save, compare; Kuhn decisions in the log (schema 4) |
 
 ## Findings to build on

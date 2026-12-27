@@ -33,6 +33,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", type=int, default=200, help="deals per session")
     p.add_argument("--workers", type=int, default=default_workers())
     p.add_argument("--json", metavar="PATH", help="also write the full report as JSON")
+    p.add_argument(
+        "--checkpoint",
+        metavar="PATH",
+        help="keep finished sessions in this file; the same command then continues after an "
+        "interruption",
+    )
     args = p.parse_args(argv)
     try:
         cfg = LabConfig.build(
@@ -60,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         f"seed {cfg.seed}, {cfg.stack_bb} bb, {args.workers} worker(s)",
         file=sys.stderr,
     )
-    report = run(cfg, workers=args.workers, on_block=progress)
+    report = run(cfg, workers=args.workers, on_block=progress, checkpoint=args.checkpoint)
     print(file=sys.stderr)
     for m in report["matchups"]:
         e = m["estimate"]

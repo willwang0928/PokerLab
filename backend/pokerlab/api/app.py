@@ -29,8 +29,9 @@ from ..equity import calculate_equity
 from ..history import SUMMARY_VERSION, HistoryError, replay, summarize, validate_record
 from ..lab import config as lab_config
 from ..lab.config import LabConfig
-from ..lab.jobs import Busy, LabJobs, OverBudget
+from ..lab.jobs import Busy, LabJobs, NotResumable, OverBudget
 from ..lab.strategies import STRATEGIES
+from ..runs import RunStore
 from ..session import HeadsUpSession, SessionConfig, SessionStateError
 from ..storage import (
     Profile,
@@ -83,6 +84,7 @@ def create_app(
     lab: LabJobs | None = None,
     rate_limit: RateLimiter | bool | None = None,
     lab_enabled: bool | None = None,
+    runs: RunStore | None = None,
     static_dir: str | None = None,
 ) -> FastAPI:
     """Build the API.
@@ -95,7 +97,8 @@ def create_app(
     for none, or ``None`` to follow ``POKERLAB_RATE_LIMIT``. ``lab_enabled`` (default:
     ``POKERLAB_LAB_ENABLED``, on) switches the Simulation Lab's endpoints off (503).
     ``static_dir`` (default: ``POKERLAB_STATIC_DIR``) is a built frontend to serve from
-    the same origin (see :mod:`pokerlab.api.web`).
+    the same origin (see :mod:`pokerlab.api.web`). ``runs`` keeps the checkpoints of
+    experiments and training runs (default: a file beside the progress database).
     """
     lab_jobs = lab if lab is not None else LabJobs()
     owns_progress = progress is None
@@ -107,9 +110,15 @@ def create_app(
         if backups is not None:
             _progress()  # opened (and migrated) before the first backup looks at it
             backups.start()
+        checkpoints = runs if runs is not None else RunStore.beside_progress()
+        if checkpoints is not None:
+            lab_jobs.attach(checkpoints)
+            kuhn_runs.attach(checkpoints)
         yield
         lab_jobs.shutdown()
         kuhn_runs.shutdown()
+        if checkpoints is not None:
+            checkpoints.close()
         if backups is not None:
             backups.stop()
         # Closing folds the write-ahead log into the database file. (A store passed in
@@ -654,8 +663,7 @@ def create_app(
 
     @app.get("/api/lab/experiments", dependencies=lim("lab_read") + lab_on)
     def lab_list(owner: str = Depends(require_owner)) -> dict:
-        """This client's recent experiments, newest first (kept in memory until the server
-        restarts)."""
+        """This client's recent experiments, newest first."""
         return {"experiments": lab_jobs.list(owner)}
 
     @app.get("/api/lab/experiments/{job_id}", dependencies=lim("lab_read") + lab_on)
@@ -667,8 +675,26 @@ def create_app(
 
     @app.delete("/api/lab/experiments/{job_id}", dependencies=lim("lab_read") + lab_on)
     def lab_cancel(job_id: str, owner: str = Depends(require_owner)) -> dict:
-        """Stop an experiment. Sessions already finished are kept and reported."""
+        """Stop an experiment (finished sessions are reported), or discard one that a
+        restart interrupted."""
         job = lab_jobs.cancel(job_id, owner)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Experiment not found")
+        return job
+
+    @app.post(
+        "/api/lab/experiments/{job_id}/resume",
+        status_code=202,
+        dependencies=lim("lab_submit") + lab_on,
+    )
+    def lab_resume(job_id: str, owner: str = Depends(require_owner)) -> dict:
+        """Continue an experiment that a restart interrupted, playing only what is missing."""
+        try:
+            job = lab_jobs.resume(job_id, owner)
+        except Busy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except NotResumable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if job is None:
             raise HTTPException(status_code=404, detail="Experiment not found")
         return job

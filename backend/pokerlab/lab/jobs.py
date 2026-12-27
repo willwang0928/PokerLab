@@ -16,11 +16,16 @@ reusing one owner's computation for another gives exactly the result the second 
 have computed, and reveals nothing about who ran it. Cached reports are copied in and
 out, so no job can alter another job's result.
 
-Jobs and the cache live in memory and are lost when the server restarts; any result can
-be recreated exactly from its configuration. The server must therefore run as a single
-process. :data:`MAX_JOBS` bounds the memory held by finished jobs across all owners: when
-many owners are active, the oldest finished results can be dropped even though their
-owner has fewer than :data:`HISTORY`.
+**Interruptions.** With a :class:`pokerlab.runs.RunStore` every finished session is saved as
+it finishes. After a restart an unfinished job is ``interrupted``: its owner can resume it or
+discard it. Resuming plays only the missing sessions, and as a session depends on nothing but
+its own seed, the result is the one an uninterrupted run gives. Until then the job reports
+progress only, no win rate: the sample was fixed in advance and is not complete. A job stopped
+by its owner or by the time limit is final. Finished jobs are kept with their reports.
+
+The cache lives in memory. The server must run as a single process. :data:`MAX_JOBS` bounds
+the finished jobs over all owners: when many owners are active, the oldest finished results
+can be dropped even though their owner has fewer than :data:`HISTORY`.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ import os
 import threading
 import time
 import uuid
+from array import array
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
@@ -39,9 +45,10 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ..runs import RunStore, SavedRun
 from . import report as R
 from .config import BIG_BLIND, BlockTask, LabConfig
-from .simulate import BlockResult, run_block
+from .simulate import COUNTERS, HAND_COUNTERS, BlockResult, run_block
 from .strategies import get
 
 log = logging.getLogger(__name__)
@@ -52,6 +59,8 @@ MAX_JOBS = 200  # finished jobs kept over all owners (oldest dropped first)
 CACHE_MATCHUPS = 48
 LIVE_POINTS = 300  # trajectory points in a running job's live view
 DEFAULT_NICE = 10  # worker processes run at lower CPU priority than the web server
+KIND = "lab"  # in the run store
+SAVE_ELAPSED = 10.0  # seconds between updates of a saved job's run time
 RUNTIME_SLACK = 2.0  # default actual-time limit = this × the estimated-time budget
 
 
@@ -79,6 +88,10 @@ class Busy(Exception):
 
 class OwnerBusy(Busy):
     """This owner already has an experiment queued or running."""
+
+
+class NotResumable(Exception):
+    """The experiment is not one that can be continued."""
 
 
 class OverBudget(ValueError):
@@ -196,19 +209,108 @@ def execute(
                 raise BrokenProcessPool(f"Lab workers died {failures} times; giving up")
 
 
-def run(cfg: LabConfig, workers: int = 0, on_block: Callable[[BlockResult], None] | None = None):
-    """Run a whole experiment synchronously and return its report (CLI and tests)."""
+# --------------------------------------------------------------------------- checkpoints
+
+
+def plan(cfg: LabConfig) -> list[BlockTask]:
+    """Every session of an experiment, in order. A session's place is its part number in
+    the run store."""
+    return [t for a, b in cfg.matchups for t in cfg.blocks(a, b)]
+
+
+def to_part(res: BlockResult) -> dict[str, Any]:
+    return {
+        "session": [res.a, res.b, res.session],
+        "table1": res.table1.tolist(),
+        "table2": None if res.table2 is None else res.table2.tolist(),
+        "counters": res.counters,
+        "hand_counters": res.hand_counters,
+        "elapsed": res.elapsed,
+    }
+
+
+def from_part(task: BlockTask, part: dict[str, Any]) -> BlockResult:
+    """A saved session, checked against the one it should be (ValueError otherwise)."""
+    t1, t2 = part["table1"], part["table2"]
+    counters, hand_counters = part["counters"], part["hand_counters"]
+    if (
+        part["session"] != [task.a, task.b, task.session]
+        or len(t1) != task.deals
+        or (t2 is None) != (task.mode != "duplicate")
+        or (t2 is not None and len(t2) != task.deals)
+        or set(counters) != {"a", "b"}
+        or any(set(c) != set(COUNTERS) for c in counters.values())
+        or set(hand_counters) != set(HAND_COUNTERS)
+    ):
+        raise ValueError("not the planned session")
+    return BlockResult(
+        a=task.a,
+        b=task.b,
+        session=task.session,
+        deals=task.deals,
+        table1=array("i", t1),
+        table2=None if t2 is None else array("i", t2),
+        counters=counters,
+        hand_counters=hand_counters,
+        elapsed=float(part["elapsed"]),
+    )
+
+
+def saved_sessions(store: RunStore, run_id: str, cfg: LabConfig) -> dict[int, BlockResult]:
+    """The usable sessions of a saved run by part number; others are dropped and redone."""
+    tasks, out = plan(cfg), {}
+    for i, part in store.parts(run_id).items():
+        try:
+            out[i] = from_part(tasks[i], part)
+        except (LookupError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            log.warning("Session %s of run %s cannot be used (%s)", i, run_id, exc)
+            store.drop_part(run_id, i)
+    return out
+
+
+def run(
+    cfg: LabConfig,
+    workers: int = 0,
+    on_block: Callable[[BlockResult], None] | None = None,
+    checkpoint: str | None = None,
+):
+    """Run a whole experiment synchronously and return its report (CLI and tests).
+    ``checkpoint``: a file that keeps finished sessions until the experiment is complete;
+    the same experiment started again with it continues."""
     blocks: dict[tuple[str, str], list[BlockResult]] = {m: [] for m in cfg.matchups}
-    tasks = [t for a, b in cfg.matchups for t in cfg.blocks(a, b)]
+    tasks = plan(cfg)
+    store, run_id, have = None, "", {}
+    if checkpoint is not None:
+        store = RunStore(checkpoint)
+        if not store.available:
+            raise OSError(f"{checkpoint} cannot be used for checkpoints")
+        run_id = store.key("cli", cfg.view())
+        store.save("cli", run_id, "cli", time.time(), {"config": cfg.view()})
+        store.prune("cli", [run_id])
+        have = saved_sessions(store, run_id, cfg)
+    number = {(t.a, t.b, t.session): i for i, t in enumerate(tasks)}
     pool = WorkerPool(workers) if workers > 0 else None
+
+    def add(res: BlockResult) -> None:
+        blocks[(res.a, res.b)].append(res)
+        if on_block:
+            on_block(res)
+
     try:
-        for _, res in execute(tasks, pool):
-            blocks[(res.a, res.b)].append(res)
-            if on_block:
-                on_block(res)
+        for res in have.values():
+            add(res)
+        for t, res in execute([t for i, t in enumerate(tasks) if i not in have], pool):
+            if store is not None:
+                i = number[(t.a, t.b, t.session)]
+                store.add_part(run_id, i, res.hands, to_part(res))
+            add(res)
+        if store is not None:
+            store.delete(run_id)
     finally:
         if pool is not None:
             pool.stop()
+        if store is not None:
+            store.close()
     return R.experiment_report(
         cfg, [R.matchup_report(cfg, a, b, blocks[(a, b)]) for a, b in cfg.matchups]
     )
@@ -302,7 +404,7 @@ class Job:
     config: LabConfig
     created: float
     workers: int
-    status: str = "queued"  # queued | running | done | cancelled | failed
+    status: str = "queued"  # queued | running | done | cancelled | failed | interrupted
     started: float | None = None
     finished: float | None = None
     hands_done: int = 0
@@ -313,6 +415,8 @@ class Job:
     report: dict | None = None
     matchups: list[_Matchup] = field(default_factory=list)
     cancel: threading.Event = field(default_factory=threading.Event)
+    elapsed_before: float = 0.0  # seconds it ran before it was interrupted
+    resumable: bool = False  # interrupted, and this version may continue it
 
     @property
     def total_hands(self) -> int:
@@ -362,22 +466,121 @@ class LabJobs:
         )
         self._thread: threading.Thread | None = None
         self._closed = False
+        self._store: RunStore | None = None
         # Observed ÷ modelled run time on this machine, learned from finished runs.
         self._speed = 1.0
 
+    # ------------------------------------------------------------------ checkpoints
+
+    def attach(self, store: RunStore) -> None:
+        """Save jobs in ``store`` from now on, and list the ones it holds."""
+        with self._lock:
+            if self._store is not None:
+                return
+            self._store = store
+            for r in store.load(KIND):
+                try:
+                    job = self._restore(r)
+                except (LookupError, TypeError, ValueError) as exc:
+                    log.warning("Saved experiment %s cannot be read (%s)", r.id, exc)
+                    store.delete(r.id)
+                else:
+                    self._jobs[job.id] = job
+            self._prune()
+            self._trim()
+
+    def _restore(self, r: SavedRun) -> Job:
+        cfg = LabConfig.build(**r.meta["config"])
+        job = Job(id=r.id, owner=r.owner, config=cfg, created=r.created, workers=self.workers)
+        job.matchups = [_Matchup(a, b, planned=len(cfg.blocks(a, b))) for a, b in cfg.matchups]
+        job.hands_done = r.units
+        elapsed = float(r.meta["elapsed"])
+        if r.meta["status"] == "done":
+            job.status = "done"
+            job.report = r.meta["report"]
+            reports = {(m["a"], m["b"]): m for m in job.report["matchups"]}
+            for m in job.matchups:
+                m.report = reports[(m.a, m.b)]
+            job.finished = float(r.meta["finished"])
+            job.started = job.finished - elapsed
+            job.hands_run = int(r.meta["hands_run"])
+            job.cpu_seconds = float(r.meta["cpu_seconds"])
+        else:
+            job.status = "interrupted"
+            job.elapsed_before = elapsed
+            job.resumable = r.current
+        return job
+
+    def _load_blocks(self, job: Job) -> None:
+        """Bring a saved job's sessions back into memory (lock held)."""
+        if self._store is None or any(m.blocks for m in job.matchups):
+            return
+        index = {(m.a, m.b): m for m in job.matchups}
+        for res in saved_sessions(self._store, job.id, job.config).values():
+            index[(res.a, res.b)].blocks[res.session] = res
+
+    def _save(self, job: Job, new: bool = False) -> None:
+        if self._store is None:
+            return
+        done = job.status == "done"
+        meta = {
+            "config": job.config.view(),
+            "status": "done" if done else "unfinished",
+            "elapsed": self._elapsed(job),
+            "finished": job.finished if done else None,
+            "hands_run": job.hands_run,
+            "cpu_seconds": job.cpu_seconds,
+            "report": job.report if done else None,
+        }
+        write = self._store.save if new else self._store.update
+        write(KIND, job.id, job.owner, job.created, meta)
+
+    def _prune(self) -> None:
+        if self._store is None:
+            return
+        active = [j.id for j in self._jobs.values() if j.status in ("queued", "running")]
+        for run_id in self._store.prune(KIND, active):
+            if run_id in self._jobs and self._jobs[run_id].status == "interrupted":
+                del self._jobs[run_id]
+
+    def resume(self, job_id: str, owner: str) -> dict | None:
+        """Continue an interrupted job where it stopped."""
+        with self._lock:
+            job = self._owned(job_id, owner)
+            if job is None:
+                return None
+            if job.status != "interrupted":
+                raise NotResumable("This experiment is not waiting to be resumed")
+            if not job.resumable:
+                raise NotResumable(
+                    "This experiment was started by another version of PokerLab, whose results "
+                    "cannot be mixed with this one's; discard it and run it again"
+                )
+            self._check_room(owner)
+            self._load_blocks(job)
+            job.hands_done = sum(b.hands for m in job.matchups for b in m.blocks.values())
+            job.cpu_seconds = sum(b.elapsed for m in job.matchups for b in m.blocks.values())
+            job.status = "queued"
+            self._queue.append(job.id)
+            self._ensure_thread()
+            self._wake.notify_all()
+            return self._view(job)
+
     # ------------------------------------------------------------------ public
+
+    def _check_room(self, owner: str) -> None:
+        """Raise :class:`Busy` unless this owner may start a job now (lock held)."""
+        active = [j for j in self._jobs.values() if j.status in ("queued", "running")]
+        if any(j.owner == owner for j in active):
+            raise OwnerBusy("You already have an experiment running; wait for it or stop it first")
+        if len(active) >= MAX_QUEUED:
+            raise Busy("Too many experiments are waiting; try again when one finishes")
 
     def submit(self, cfg: LabConfig, owner: str) -> dict:
         # The quota checks and the insert happen under one lock, so simultaneous
         # submissions cannot both pass a check.
         with self._lock:
-            active = [j for j in self._jobs.values() if j.status in ("queued", "running")]
-            if any(j.owner == owner for j in active):
-                raise OwnerBusy(
-                    "You already have an experiment running; wait for it or stop it first"
-                )
-            if len(active) >= MAX_QUEUED:
-                raise Busy("Too many experiments are waiting; try again when one finishes")
+            self._check_room(owner)
             job = Job(
                 id=uuid.uuid4().hex,
                 owner=owner,
@@ -405,6 +608,14 @@ class LabJobs:
                         "Choose fewer hands, fewer strategies or faster ones."
                     )
             self._jobs[job.id] = job
+            self._save(job, new=True)
+            if self._store is not None:
+                for i, t in enumerate(plan(cfg)):
+                    m = next(m for m in job.matchups if (m.a, m.b) == (t.a, t.b))
+                    if m.cached:
+                        res = m.blocks[t.session]
+                        self._store.add_part(job.id, i, res.hands, to_part(res))
+                self._prune()
             if all(m.cached for m in job.matchups):
                 self._finish(job, "done")
             else:
@@ -447,7 +658,14 @@ class LabJobs:
             job = self._owned(job_id, owner)
             if job is None:
                 return None
+            if job.status == "interrupted":  # discard it
+                view = {**self._view(job), "status": "discarded"}
+                del self._jobs[job.id]
+                if self._store is not None:
+                    self._store.delete(job.id)
+                return view
             if job.status == "queued":
+                job.stopped_by = "user"
                 self._queue.remove(job.id)
                 self._finish(job, "cancelled")
             elif job.status == "running":
@@ -459,8 +677,10 @@ class LabJobs:
         """Per-deal rows of a finished job, for CSV export."""
         with self._lock:
             job = self._owned(job_id, owner)
-            if job is None or job.status in ("queued", "running"):
+            if job is None or job.status in ("queued", "running", "interrupted"):
                 return None
+            if job.status == "done":
+                self._load_blocks(job)  # it may have finished before a restart
             matchups = [
                 (m.a, m.b, sorted(m.blocks.values(), key=lambda r: r.session)) for m in job.matchups
             ]
@@ -527,8 +747,19 @@ class LabJobs:
     def _run(self, job: Job) -> None:
         cfg = job.config
         index = {(m.a, m.b): m for m in job.matchups}
-        tasks = [t for m in job.matchups if not m.cached for t in cfg.blocks(m.a, m.b)]
-        deadline = (job.started or time.time()) + self.max_runtime if self.max_runtime else None
+        number = {(t.a, t.b, t.session): i for i, t in enumerate(plan(cfg))}
+        tasks = [
+            t
+            for m in job.matchups
+            for t in cfg.blocks(m.a, m.b)
+            if t.session not in m.blocks  # cached, or finished before an interruption
+        ]
+        deadline = (
+            (job.started or time.time()) + self.max_runtime - job.elapsed_before
+            if self.max_runtime
+            else None
+        )
+        saved_at = time.monotonic()
 
         def stop() -> bool:
             if job.cancel.is_set():
@@ -539,9 +770,18 @@ class LabJobs:
                 return True
             return False
 
+        for m in job.matchups:
+            if m.report is None and len(m.blocks) == m.planned:
+                m.report = R.matchup_report(cfg, m.a, m.b, list(m.blocks.values()))
         finished = 0
         for _, res in execute(tasks, self._pool, stop):
             finished += 1
+            if self._store is not None:
+                i = number[(res.a, res.b, res.session)]
+                self._store.add_part(job.id, i, res.hands, to_part(res))
+                if time.monotonic() - saved_at > SAVE_ELAPSED:
+                    saved_at = time.monotonic()
+                    self._save(job)
             with self._lock:
                 m = index[(res.a, res.b)]
                 m.blocks[res.session] = res
@@ -586,6 +826,11 @@ class LabJobs:
         job.error = error
         job.finished = time.time()
         self._learn_speed(job)
+        if self._store is not None:
+            if status == "cancelled" and job.stopped_by is not None:
+                self._store.delete(job.id)  # stopped on purpose: final, and not a full sample
+            else:  # finished; or cut off by a shutdown or a failure, so it can be resumed
+                self._save(job)
         self._trim()
 
     def _learn_speed(self, job: Job) -> None:
@@ -611,11 +856,18 @@ class LabJobs:
         drop |= {j.id for j in kept[: max(0, len(kept) - MAX_JOBS)]}
         for job_id in drop:
             del self._jobs[job_id]
+            if self._store is not None:
+                self._store.delete(job_id)
+
+    @staticmethod
+    def _elapsed(job: Job) -> float:
+        now = job.finished or time.time()
+        return job.elapsed_before + (now - job.started if job.started else 0.0)
 
     def _progress(self, job: Job) -> dict:
-        now = job.finished or time.time()
-        elapsed = (now - job.started) if job.started else 0.0
-        rate = job.hands_run / elapsed if elapsed > 0 and job.hands_run else None
+        elapsed = self._elapsed(job)
+        since = elapsed - job.elapsed_before
+        rate = job.hands_run / since if since > 0 and job.hands_run else None
         remaining = job.total_hands - job.hands_done
         if job.status in ("queued", "running"):
             eta = remaining / rate if rate else self.estimate(job.config)
@@ -675,6 +927,7 @@ class LabJobs:
         out["max_runtime_seconds"] = self.max_runtime
         out["stopped_by"] = job.stopped_by
         out["error"] = job.error
+        out["resumable"] = job.resumable and job.status == "interrupted"
         out["matchups"] = []
         for m in job.matchups:
             hands = sum(blk.hands for blk in m.blocks.values())
