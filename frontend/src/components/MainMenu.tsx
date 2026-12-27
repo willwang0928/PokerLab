@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { signed } from "../lib/analytics";
 import { formatChips } from "../lib/betting";
+import type { SavedMatch } from "../lib/match";
 import { type SessionTally, summarize } from "../lib/session";
 import type { GameConfig } from "../types";
 import { PlayingCard } from "./PlayingCard";
@@ -28,6 +29,9 @@ interface Props {
   /** The match in progress, which can be returned to. */
   session: SessionTally | null;
   playing: boolean;
+  /** A match cut short by a crash or a quit, which can be continued. */
+  interrupted?: SavedMatch | null;
+  onContinue?: () => void;
   onPlay: () => void;
   onResume: () => void;
   onSetup: () => void;
@@ -35,10 +39,13 @@ interface Props {
 }
 
 /** The first screen: sit down at once with the last settings, or go anywhere else. */
-export function MainMenu({ config, busy, error, session, playing, onPlay, onResume, onSetup, onGo }: Props) {
+export function MainMenu({ config, busy, error, session, playing, interrupted, onContinue, onPlay, onResume, onSetup, onGo }: Props) {
   const primary = useRef<HTMLButtonElement>(null);
   useEffect(() => primary.current?.focus({ preventScroll: true }), []);
-  const s = playing && session ? summarize(session) : null;
+  const match = playing ? null : interrupted;
+  const back = playing || Boolean(match);
+  const tally = playing ? session : match?.tally;
+  const s = tally ? summarize(tally) : null;
   return (
     <motion.main
       className="menu fixed inset-0 z-40 overflow-y-auto"
@@ -79,9 +86,9 @@ export function MainMenu({ config, busy, error, session, playing, onPlay, onResu
               {error}
             </p>
           )}
-          {playing && (
-            <button ref={primary} type="button" onClick={onResume} className="btn-gold rounded-2xl px-4 py-3 text-center">
-              <span className="block text-lg font-bold">Return to the table</span>
+          {back && (
+            <button ref={primary} type="button" disabled={busy} onClick={playing ? onResume : onContinue} className="btn-gold rounded-2xl px-4 py-3 text-center">
+              <span className="block text-lg font-bold">{playing ? "Return to the table" : "Continue your match"}</span>
               {s && s.hands > 0 && (
                 <span className="block text-xs font-medium tabular-nums opacity-75">
                   {s.hands} {s.hands === 1 ? "hand" : "hands"} played, {signed(s.net, 0)} chips
@@ -90,15 +97,15 @@ export function MainMenu({ config, busy, error, session, playing, onPlay, onResu
             </button>
           )}
           <button
-            ref={playing ? undefined : primary}
+            ref={back ? undefined : primary}
             type="button"
             disabled={busy}
             onClick={onPlay}
-            aria-label={playing ? "Start a new match" : "Take a seat"}
+            aria-label={back ? "Start a new match" : "Take a seat"}
             aria-describedby="menu-table"
-            className={`${playing ? "btn-dark" : "btn-gold"} rounded-2xl px-4 py-3 text-center transition active:scale-[0.98] disabled:opacity-50`}
+            className={`${back ? "btn-dark" : "btn-gold"} rounded-2xl px-4 py-3 text-center transition active:scale-[0.98] disabled:opacity-50`}
           >
-            <span className="block text-lg font-bold">{busy ? "Shuffling…" : playing ? "Start a new match" : "Take a seat"}</span>
+            <span className="block text-lg font-bold">{busy ? "Shuffling…" : back ? "Start a new match" : "Take a seat"}</span>
             <span id="menu-table" className="block text-xs font-medium tabular-nums opacity-75">
               {DIFFICULTY_LABEL[config.difficulty]} opponent, {formatChips(config.starting_stack)} chips, blinds {config.small_blind}/{config.big_blind}
             </span>

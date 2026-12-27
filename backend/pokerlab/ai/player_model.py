@@ -34,18 +34,26 @@ accumulates. A stat is not used for decisions until it has ``MIN_OPPORTUNITIES``
 Older hands are discounted by ``DECAY`` per hand (an effective memory of about 150
 hands), so the model follows a player who changes style instead of anchoring on their
 first hundred hands.
+
+**Between matches.** :func:`recall` rebuilds the model from saved hands, so an adaptive
+opponent does not start from nothing every time. Everything remembered then counts for
+``CARRY`` of its size: the player may have changed since, and played other opponents and
+stacks. The usual minimum applies to the reduced count, so an earlier match needs twice the
+evidence to influence a decision, and new hands soon outweigh old ones.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..engine import Event, Street
 
 PRIOR_STRENGTH = 12.0
 MIN_OPPORTUNITIES = 15.0
 DECAY = 0.993
+CARRY = 0.5
 
 # Baselines: the prior centre of each estimate and the reference that deviations are
 # judged against. They are the frequencies the opponent's default decision model is
@@ -120,7 +128,8 @@ class PlayerModel:
     """Tendencies of one opponent, learned from finished hands."""
 
     stats: dict[str, Stat] = field(default_factory=lambda: {k: Stat() for k in BASELINES})
-    hands: int = 0
+    hands: int = 0  # seen in this match
+    remembered: int = 0  # saved hands from earlier matches behind the starting point
 
     def estimate(self, key: str) -> float:
         return self.stats[key].estimate(BASELINES[key])
@@ -155,6 +164,23 @@ class PlayerModel:
                 }
             )
         return out
+
+
+def recall(records: Iterable[Mapping[str, Any]]) -> PlayerModel:
+    """A starting model from saved heads-up hands, oldest first (see the module docstring).
+    A damaged record is skipped."""
+    model = PlayerModel()
+    for r in records:
+        try:
+            events = [Event(e["type"], dict(e)) for e in r["events"]]
+            observe_hand(events, r["hero"])  # raises before the model is touched
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        model.observe(events, r["hero"])
+    for s in model.stats.values():
+        s.decay(CARRY)
+    model.hands, model.remembered = 0, model.hands
+    return model
 
 
 _PUBLIC_EVENTS = {"post_blind", "action", "street", "showdown", "pot_awarded"}

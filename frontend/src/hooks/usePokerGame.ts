@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../lib/api";
+import type { SavedMatch } from "../lib/match";
 import type { ActionType, GameConfig, GameEvent, GameState, PlayResponse } from "../types";
 import { SPEED_SCALE, type Settings } from "./useSettings";
 
@@ -50,7 +51,7 @@ export interface PokerGame {
   thinkingSeat: number | null;
   error: GameError | null;
   autoDealAt: number | null;
-  newGame: (config: GameConfig) => Promise<void>;
+  newGame: (config: GameConfig, match?: SavedMatch | null) => Promise<void>;
   deal: () => Promise<void>;
   act: (action: ActionType, amount?: number) => Promise<void>;
   clearError: () => void;
@@ -59,7 +60,7 @@ export interface PokerGame {
 }
 
 const NETWORK_MESSAGE = "Can't reach the PokerLab server. Check that it is running, then retry.";
-const EXPIRED_MESSAGE = "This game is no longer on the server (it may have restarted). Start a new game to keep playing.";
+const EXPIRED_MESSAGE = "This game is no longer on the server (it may have restarted).";
 
 /**
  * ``paused`` holds back automatic dealing, e.g. while a dialog covers the table.
@@ -156,7 +157,7 @@ export function usePokerGame(settings: Settings, paused = false): PokerGame {
   );
 
   const newGame = useCallback(
-    async (config: GameConfig) => {
+    async (config: GameConfig, match?: SavedMatch | null) => {
       playId.current++;
       setAnimating(false);
       setThinkingSeat(null);
@@ -166,7 +167,7 @@ export function usePokerGame(settings: Settings, paused = false): PokerGame {
       const previous = sessionId.current;
       if (previous) void api.deleteSession(previous).catch(() => undefined);
       await run(async () => {
-        const created = await api.createSession(config);
+        const created = await api.createSession(config, match);
         setState(created.state);
         return api.startHand(created.state.session_id);
       });

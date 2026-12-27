@@ -704,6 +704,27 @@ class ProgressStore:
                 log.warning("Unreadable hand summary %s skipped", hid)
         return out
 
+    def recent_hands(self, profile: Profile, limit: int) -> list[dict[str, Any]]:
+        """The records of the most recent ``limit`` hands, oldest first; unreadable ones are
+        skipped."""
+        with self._lock:
+            rows = (
+                self._conn()
+                .execute(
+                    "SELECT id, data FROM hands WHERE profile_id = ?"
+                    " ORDER BY t DESC, id DESC LIMIT ?",
+                    (profile.id, limit),
+                )
+                .fetchall()
+            )
+        out = []
+        for hid, raw in reversed(rows):
+            try:
+                out.append(json.loads(raw))
+            except ValueError:
+                log.warning("Unreadable hand %s skipped", hid)
+        return out
+
     def hand(self, profile: Profile, hand_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = (

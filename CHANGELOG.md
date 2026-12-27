@@ -5,6 +5,12 @@ have changed the numbers or behaviour.
 
 ## 0.5.0 — AI Simulation Lab and public hosting (not yet released)
 
+**Continuing and remembering**
+- An interrupted match can be continued. After a crash, a restart or quitting, the menu offers **Continue your match** with the same chips, button and settings, from the last finished hand. The hand in play is void.
+- Intermediate and Advanced start a new match from what your saved hands show about you, at half weight and under the same minimum evidence ([`docs/opponents.md`](docs/opponents.md)). Not measured to be stronger. Expert is unchanged.
+- Fixed: a move made about five seconds after the last one could fail with "Can't reach the PokerLab server", because the server closed idle connections after exactly that long.
+- The README now leads with the research question, methods and results; Expert's results are checked for multiple comparisons.
+
 **Expert opponent** ([`docs/opponents.md`](docs/opponents.md))
 - A fourth level that plays a whole-hand strategy learned by self-play (Monte Carlo CFR on a smaller version of Hold'em). In the Simulation Lab it beats Advanced by 22.6 bb/100 (95% interval 6.1 to 39.1, 20,000 hands) and every other strategy tested.
 - It does not adapt, and wins less than Advanced from players who call too much.

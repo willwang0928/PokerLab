@@ -1,5 +1,6 @@
 """``python -m pokerlab`` as the Mac app runs it: tied to its parent by standard input."""
 
+import http.client
 import json
 import os
 import socket
@@ -17,8 +18,8 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _start(tmp_path, **extra):
-    port = _free_port()
+def _start(tmp_path, port=None, **extra):
+    port = port or _free_port()
     env = {**os.environ, "POKERLAB_PORT": str(port), "POKERLAB_DATA_DIR": str(tmp_path), **extra}
     p = subprocess.Popen(
         [sys.executable, "-m", "pokerlab"],
@@ -64,3 +65,19 @@ def test_a_closed_stdin_means_nothing_by_default(tmp_path):
         p.terminate()
         p.wait(timeout=15)
     assert b"stage" not in p.stdout.read()
+
+
+def test_a_connection_survives_a_player_thinking(tmp_path):
+    # uvicorn hangs up after 5 idle seconds by default, which could fail the next move.
+    port = _free_port()
+    p = _start(tmp_path, port=port)
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        for pause in (0, 6):
+            time.sleep(pause)
+            c.request("GET", "/api/health")
+            assert c.getresponse().read()
+            c.auto_open = 0  # from here on, a closed connection is an error
+    finally:
+        p.kill()
+        p.wait()

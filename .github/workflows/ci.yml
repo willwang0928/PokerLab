@@ -65,6 +65,9 @@ jobs:
           docker exec pokerlab python -m pokerlab.backup verify /nonexistent.gz && exit 1 || true
           docker logs pokerlab | tail -5
           docker rm -f pokerlab
+      # Some runners already have something on these ports, and the deployment then fails.
+      - name: Ports in use before the deployment
+        run: sudo ss -Htanp '( sport = :80 or sport = :443 )'
       # The real deployment, password gate included, through the same script a server uses.
       - name: Deploy the password-protected stack
         run: |
@@ -72,6 +75,9 @@ jobs:
           ./deploy/pokerlab.sh deploy
           CURL_OPTS=-k ./deploy/smoke-test.sh https://localhost tester "$(awk '/password:/ {print $2}' "$RUNNER_TEMP/signin")"
           POKERLAB_DISK_LIMIT=100 ./deploy/pokerlab.sh check
+      - name: Ports in use after a failed deployment
+        if: failure()
+        run: sudo ss -Htanp '( sport = :80 or sport = :443 )'; docker ps -a
       - name: Roll back
         run: |
           docker tag "pokerlab:$(git rev-parse --short=12 HEAD)" pokerlab:older

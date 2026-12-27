@@ -23,7 +23,7 @@ from ..coach import training
 from ..coach.evaluation import evaluate_training
 from ..coach.leaks import find_leaks
 from ..coach.spot import Spot, SpotError
-from ..decisions import SUMMARY_WINDOW, rows_of, tendencies, write_zip
+from ..decisions import SUMMARY_WINDOW, rows_of, split_of, tendencies, write_zip
 from ..engine import Action, IllegalActionError
 from ..equity import calculate_equity
 from ..history import SUMMARY_VERSION, HistoryError, replay, summarize, validate_record
@@ -69,6 +69,7 @@ log = logging.getLogger(__name__)
 
 # Hands the leak report looks at (the most recent ones).
 LEAK_WINDOW = 2000
+RECALL_HANDS = 500  # saved hands an opponent starts from; older ones have faded anyway
 # Hands the performance analytics look at (the most recent ones, v0.4.8).
 ANALYTICS_WINDOW = 20_000
 
@@ -425,6 +426,20 @@ def create_app(
         except (ProfileNotFound, StorageUnavailable, sqlite3.Error) as exc:
             log.warning("Decision not logged: %s: %s", type(exc).__name__, exc)
 
+    def _remembered(authorization: str | None) -> list[dict[str, Any]]:
+        """The player's recent saved hands, for an opponent to start from. Hands of matches
+        set aside for evaluation are left out. Never fails the new match."""
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return []
+        try:
+            db = _progress()
+            hands = db.recent_hands(db.profile(token.strip()), RECALL_HANDS)
+        except (ProfileNotFound, StorageUnavailable, sqlite3.Error) as exc:
+            log.warning("Earlier hands not recalled: %s: %s", type(exc).__name__, exc)
+            return []
+        return [h for h in hands if split_of(str(h.get("session"))) == "training"]
+
     @app.get("/api/profile/decisions", dependencies=lim("profile"))
     def decision_log(authorization: str | None = Header(None)) -> dict:
         """What the decision log holds, and how often each action is taken by situation.
@@ -463,7 +478,9 @@ def create_app(
         dependencies=lim("session_create"),
     )
     def create_session(
-        req: CreateSessionRequest, owner: str = Depends(require_owner)
+        req: CreateSessionRequest,
+        owner: str = Depends(require_owner),
+        authorization: str | None = Header(None),
     ) -> PlayResponse:
         if req.seed is not None and not allow_seed:
             raise HTTPException(status_code=400, detail="Seeded games are disabled on this server")
@@ -476,6 +493,9 @@ def create_app(
             adaptive=req.adaptive,
         )
         session = HeadsUpSession(config=config, seed=req.seed)
+        if req.resume is not None:
+            session.resume(req.resume.stacks, req.resume.button, req.resume.hand_number)
+        session.recall(_remembered(authorization))
         try:
             sessions.add(session, owner)
         except StoreFull as exc:

@@ -39,6 +39,11 @@ intervals overlap. A player who calls too much will lose faster to Advanced.
 
 At 50 big blinds the lead over Advanced is not established: the interval includes zero.
 
+**Many comparisons.** These are ten tests, so some small p-value could be luck. With a Holm
+correction over all ten, nine remain significant at 5% (the weakest: v0.1 bot and 20 big blinds,
+adjusted p = 0.04; Advanced at 100 big blinds, 0.03). The one at 50 big blinds does not. The
+intervals in the tables are not corrected.
+
 The Advanced column was measured with other seeds, so compare it only roughly.
 
 ## What was wrong with Advanced
@@ -57,6 +62,24 @@ with pressure. Against a bet of *s* pots a pure bluff breaks even when it is fol
 (835 to 1,088 flops per cell, so about ±3 points.) On the river Advanced folds 61% to a third of
 the pot, Expert 32%. Other weaknesses found by reading the code: one raise size, no bluff-raises,
 and the same play before the flop at any stack depth.
+
+## What Intermediate and Advanced learn about you
+
+They count nine public tendencies, such as how often you fold to a bet. Each estimate starts at
+a reference value worth 12 observations, recent hands count more, nothing is used before 15
+opportunities, small differences are ignored, and every adjustment has a fixed limit. Your cards
+are used only when they were shown.
+
+**Between matches** (from this version) a new match starts from your last 500 saved hands
+instead of from nothing. All of it counts for half, because you may have changed and the other
+matches had other opponents and stacks. The minimum of 15 applies after halving, so an old
+tendency needs twice the evidence. The panel beside the table says how many hands were used.
+Matches set aside for evaluation in the decision log are never used, so they stay available for a fair test.
+Switching adaptation off switches this off too. Beginner and Expert show your statistics but do
+not use them, so Expert stays a fixed benchmark. The Simulation Lab never uses your hands.
+
+Whether remembering makes an opponent *stronger* against you has not been measured, and there are
+far too few saved hands to measure it. The halving factor is a judgement, not a fitted value.
 
 ## What was tried
 
@@ -85,7 +108,7 @@ strong opponent had hidden this, which is why several kinds of opponent are test
 * Hands in one group are played alike, and unusual bet sizes are read as the nearest known ones.
   A player who studies it can find weaknesses.
 * Its distance from an equilibrium of Hold'em is unknown.
-* It does not learn from you. Combining it with what Advanced learns about you is the next step
+* Expert does not learn from you. Combining it with what Advanced learns about you is an idea for later
   ([`status.md`](status.md)).
 
 ## Repeat it

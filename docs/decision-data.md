@@ -85,7 +85,7 @@ holds for tighter and looser ranges. Unfinished hands have no estimates.
 
 | Later step | What exists now | What is missing |
 |---|---|---|
-| Opponents that remember you between sessions | Situation, options and action for each decision | The model and its use in play |
+| Checking that remembering you between sessions helps | Situation, options and action for each decision | Enough data: far more matches than one player has |
 | Supervised learning (predict your action) | Separate training and evaluation sets | Enough data: hundreds of hands at least |
 | Reinforcement learning | Ordered decisions, results by hand | A training environment and method |
 | Comparison with game-theoretic play | Exact tools for small games ([`cfr.md`](cfr.md)) | A solved, simplified Hold'em |
