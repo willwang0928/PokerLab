@@ -132,6 +132,8 @@ export interface OpponentModelView {
   weight: number;
   policy: string;
   hands: number;
+  /** Saved hands from earlier matches behind the starting picture, at half weight. */
+  remembered?: number;
   min_opportunities: number;
   stats: TrackedStat[];
   adjustments: string[];

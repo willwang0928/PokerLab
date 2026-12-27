@@ -6,6 +6,7 @@ import random
 import threading
 import time
 import uuid
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -14,7 +15,7 @@ from .ai import Agent, Observation
 from .ai.adaptation import adaptation_policy, explain_change
 from .ai.difficulty import DEFAULT_DIFFICULTY, Difficulty, make_agent
 from .ai.equity_agent import EquityAgent
-from .ai.player_model import MIN_OPPORTUNITIES
+from .ai.player_model import MIN_OPPORTUNITIES, recall
 from .coach.review import HandCoach
 from .decisions import from_play
 from .engine import Action, Event, HoldemHand, IllegalActionError
@@ -107,6 +108,24 @@ class HeadsUpSession:
         self.last_active = time.monotonic()
 
     # ------------------------------------------------------------------ commands
+
+    def resume(self, stacks: Sequence[int], button: int, hand_number: int) -> None:
+        """Continue a match that ended early (a crash, a restart), as it stood after hand
+        ``hand_number``. A hand that was in play is void: its cards are gone with it."""
+        if self.hand_number:
+            raise SessionStateError("The match has already started")
+        total = 2 * self.config.starting_stack
+        if len(stacks) != 2 or min(stacks) < 1 or sum(stacks) != total:
+            raise ValueError(f"The two stacks must be positive and add up to {total}")
+        if button not in (0, 1) or hand_number < 1:
+            raise ValueError("Invalid button or hand number")
+        self.stacks, self.button, self.hand_number = list(stacks), button, hand_number
+
+    def recall(self, records: Iterable[Mapping[str, Any]]) -> None:
+        """Start the opponent's picture of the player from earlier saved hands."""
+        if isinstance(self.agent, EquityAgent):
+            self.agent.model = recall(records)
+            self.agent.refresh_adjustments()
 
     def start_hand(self) -> list[Step]:
         if self.status == SessionStatus.IN_HAND:
@@ -313,6 +332,7 @@ class HeadsUpSession:
             "weight": agent.adapt_weight,
             "policy": adaptation_policy(self.config.difficulty, self.config.adaptive),
             "hands": agent.model.hands,
+            "remembered": agent.model.remembered,
             "min_opportunities": MIN_OPPORTUNITIES,
             "stats": agent.model.snapshot(),
             "adjustments": list(agent.adjustments.reasons.values()),

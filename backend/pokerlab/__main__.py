@@ -53,6 +53,9 @@ def main() -> None:
         server_header=False,  # do not advertise the server software
         access_log=os.getenv("POKERLAB_ACCESS_LOG", "1") != "0",
         timeout_graceful_shutdown=10,
+        # Longer than browsers and proxies keep an idle connection. With uvicorn's 5 seconds,
+        # a player who thought for about that long could move just as the server hung up.
+        timeout_keep_alive=900,
     )
 
 

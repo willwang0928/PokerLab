@@ -15,6 +15,14 @@ TrainingConcept = Literal[
 ]
 
 
+class ResumeMatch(BaseModel):
+    """Where an interrupted match stood after its last finished hand."""
+
+    stacks: Annotated[list[Annotated[StrictInt, Field(ge=1)]], Field(min_length=2, max_length=2)]
+    button: Literal[0, 1]
+    hand_number: StrictInt = Field(ge=1, le=1_000_000)
+
+
 class CreateSessionRequest(BaseModel):
     starting_stack: int = Field(1000, ge=20, le=1_000_000)
     small_blind: int = Field(5, ge=1, le=100_000)
@@ -25,6 +33,7 @@ class CreateSessionRequest(BaseModel):
     # Only honoured when the server allows seeded games (tests and debugging); a known
     # seed would let a client work out the opponent's cards.
     seed: int | None = None
+    resume: ResumeMatch | None = None
 
     @model_validator(mode="after")
     def _check_blinds(self) -> CreateSessionRequest:
@@ -32,6 +41,8 @@ class CreateSessionRequest(BaseModel):
             raise ValueError("small_blind cannot exceed big_blind")
         if self.starting_stack < 2 * self.big_blind:
             raise ValueError("starting_stack must be at least two big blinds")
+        if self.resume is not None and sum(self.resume.stacks) != 2 * self.starting_stack:
+            raise ValueError("the stacks to resume must add up to both starting stacks")
         return self
 
 

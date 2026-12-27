@@ -13,7 +13,8 @@ lookup by anyone else finds nothing. Limits:
 
 Games live in this process's memory only: the server must run as **one process** (one
 uvicorn worker), or a player's requests could reach a process that does not hold their
-game. A restart ends every game; the client then shows that the game expired.
+game. A restart ends every game; the client can then continue the match in a new one from
+its last finished hand (``resume`` in the create request).
 """
 
 from __future__ import annotations

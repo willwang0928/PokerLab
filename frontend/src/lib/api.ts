@@ -28,6 +28,7 @@ import type {
   TrainingScenario,
 } from "../types";
 import { CLIENT_HEADER, clientKey } from "./client";
+import type { SavedMatch } from "./match";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -81,8 +82,18 @@ export function setPlayProfile(token: string | null | undefined): void {
 }
 
 export const api = {
-  createSession: (config: GameConfig) =>
-    request<PlayResponse>("/api/sessions", { method: "POST", body: JSON.stringify(config) }),
+  /** ``match``: an interrupted match to continue. With a profile, the opponent also starts
+   * from what earlier saved hands showed about the player. */
+  createSession: (config: GameConfig, match?: SavedMatch | null) =>
+    request<PlayResponse>("/api/sessions", {
+      method: "POST",
+      ...(playToken ? { headers: { Authorization: `Bearer ${playToken}` } } : {}),
+      body: JSON.stringify(
+        match
+          ? { ...config, resume: { stacks: match.stacks, button: match.button, hand_number: match.hand_number } }
+          : config,
+      ),
+    }),
   getSession: (sessionId: string) => request<GameState>(`/api/sessions/${sessionId}`),
   /** End a game on the server (its slot is freed for this browser's next one). */
   deleteSession: (sessionId: string) => request<null>(`/api/sessions/${sessionId}`, { method: "DELETE" }),

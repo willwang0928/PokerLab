@@ -3,17 +3,40 @@
 Where the project stands and what comes next, so that work can resume at any point. Updated
 with every milestone. Version history: [`CHANGELOG.md`](../CHANGELOG.md).
 
-## Current state (2026-12-26): development paused
+## Current state (2026-12-26): finished
 
-The user paused development to conserve usage. **Do not start new development, training runs,
-experiments or infrastructure work until they ask for it.** Nothing is half-finished.
+The final stabilization pass is done and development has stopped. **Do not start new
+development, training runs, experiments or infrastructure work unless the user asks for it.**
+Nothing is half-finished.
 
-* PRs #1 to #4 are merged into `main`. No other work is open.
-* The installed `/Applications/PokerLab.app` was built from the last commit of PR #4 (`ca939e2`),
-  whose app code is the same as `main`. Database schema 4.
-* Opponents at the table: Beginner, Intermediate, Advanced (adapts), Expert (does not adapt).
+* PRs #1 to #5 are merged into `main`. No other work is open.
+* `/Applications/PokerLab.app` is built from that code. Database schema 4 (unchanged by PR #5).
+* Opponents: Beginner, Intermediate and Advanced (adapt, and start from the player's saved
+  hands), Expert (a fixed benchmark).
 * Saved progress, daily backups and earlier versions of the app are in
   `~/Library/Application Support/PokerLab`.
+
+### The final pass
+
+| Area | Checked | Result |
+|---|---|---|
+| Rules | 1,433 hands in full matches at all four levels: chips conserved, stakes and winner recomputed from the cards, button, bet limits, saved records replayed | No fault found |
+| Hidden cards | Every view and event sent during those hands, and saved records of folded hands | No leak found |
+| Connection | Fast play in the app itself | **Bug fixed:** the server hung up after 5 idle seconds, so a move at that moment could fail |
+| Crash and restart | App force-killed four times, once in a hand | Database intact. **New:** the match continues from the last finished hand. One relaunch closed again by itself; three repeats did not, and no cause was found |
+| Equity, expected value, CFR, exploitability, inference | Code read again; existing tests against exact answers, a linear program and known tables | No fault found |
+| Expert's claims | Holm correction over its ten benchmark results | Nine hold at 5%; the lead over Advanced at 50 big blinds is not established |
+
+### What cannot be recovered or is not known
+
+* A hand in play when the app stops is void: its cards exist only in the server's memory. The
+  match continues without it, so quitting in a losing hand takes it back.
+* Lab experiments and Kuhn training runs live in memory. They are not resumed after a restart,
+  but the same settings and seed give the same result again. Kuhn runs take at most a minute.
+  Learning Expert's strategy (about 40 minutes) has no checkpoints either.
+* Whether remembering the player makes an opponent stronger has not been measured.
+* Expert's distance from an equilibrium of Hold'em is unknown, and no result here is about
+  strong human players.
 
 ## Finished
 
@@ -24,6 +47,7 @@ experiments or infrastructure work until they ask for it.** Nothing is half-fini
 | CFR research | PR #1, [`cfr.md`](cfr.md) | Exact Kuhn solution; five CFR variants measured against it |
 | Startup and presentation | PR #3 | Loading screen, main menu, match statistics, bet sizes by street |
 | Expert opponent | PR #4, [`opponents.md`](opponents.md) | A strategy learned by self-play; beats every earlier level in the Lab at 100 big blinds; its lead over Advanced at 50 is not established |
+| Final stabilization | PR #5 | Connection fix, continuing a match, opponents that remember, README |
 | Playable Kuhn agents | PR #2, [`kuhn.md`](kuhn.md) | Play, train, save, compare; Kuhn decisions in the log (schema 4) |
 
 ## Findings to build on
@@ -38,20 +62,17 @@ experiments or infrastructure work until they ask for it.** Nothing is half-fini
   absurd raises with weak hands.
 * Texas Hold'em equities and coaching remain estimates. None of this makes them optimal.
 
-## Roadmap, in this order, once development resumes
+## Ideas for later
 
-Priorities set by the user on 2026-12-26: Hold'em first. None of these has been started.
+None is started or planned.
 
-1. **Persistent, personal learning.** Carry the opponent's model of the player across sessions
-   (Bayesian, from the decision log's training split, checked on the evaluation split), and
-   coaching that says which recommendations are exact and which are estimates.
-2. **An opponent that does both.** Start from Expert's strategy and lean towards what the player
+1. **An opponent that does both.** Start from Expert's strategy and lean towards what the player
    model has established, in proportion to the evidence. Keep it only if it measures better
    against weak styles without losing to Advanced or Expert.
-3. **Gameplay audit, continued.** Several full matches in the app itself, with sound.
-4. **Later, once the core game is strong:** Leduc poker (the solvers work on any `Game` in
-   `cfr/tree.py`), other formats, advanced solvers, reinforcement learning scored by exact
-   exploitability where that exists.
+2. **Test the memory between matches** on the decision log's evaluation split, once there are
+   enough saved matches.
+3. **Leduc poker** (the solvers work on any `Game` in `cfr/tree.py`), where exact exploitability
+   is still possible.
 
 ## Pending and paused
 

@@ -1,27 +1,58 @@
 # PokerLab
 
-**Play heads-up poker against a computer opponent, learn from an honest coach, and run
-statistical experiments on poker strategies.** PokerLab is a web application: a Python
-game engine, AI agents and statistics behind a React interface.
+**How do you tell whether one decision-making strategy is better than another when luck
+dominates the results, and how do you build a better one?** PokerLab studies that question
+in heads-up No-Limit Texas Hold'em: hidden information, an opponent who reacts, and a result
+per hand that is mostly noise. It has a tested rules engine, opponents built in different
+ways, a simulation lab that measures them as designed experiments, and a table where you can
+play them yourself.
 
 > Virtual chips only. PokerLab does not involve real-money gambling.
 
 ![A hand in progress: the table, the betting controls, the coach and the player's tendencies](docs/screenshot.jpg)
 
-## What it is for
+## The approach
 
-* **Playing.** Two-player No-Limit Texas Hold'em with complete betting rules, against
-  opponents at three levels. They never see your cards, and two of the levels adapt to how
-  you play.
-* **Learning.** After each hand a coach reviews your decisions using only what you could
-  see at the time. Training puts you in constructed situations; saved hands show recurring
-  mistakes.
-* **Research.** The Simulation Lab plays strategies against each other over thousands of
-  hands and reports which is better, by how much, and how certain that is.
+| Question | Method | Kind of answer |
+|---|---|---|
+| Which strategy wins, and by how much? | Simulation with duplicate deals, confidence intervals, correction for multiple comparisons | Statistical estimate |
+| How far is a strategy from perfect play? | Best response over the whole game tree (Kuhn poker, a three-card game) | Exact |
+| How do you learn a strategy without a teacher? | Counterfactual regret minimisation (CFR) by self-play | Exact check in Kuhn poker; estimate in Hold'em |
+| How often does this hand win? | Every possible deal when there are few enough, otherwise random sampling with its standard error | Exact or estimate, labelled |
+| Was this decision good? | Expected value of each option against an assumed range of hands, using only what was known at the time | Heuristic |
+| What can be learned about one player? | Bayesian estimates from public actions, held back until there is enough evidence | Statistical estimate feeding heuristic adjustments |
 
-PokerLab does not compute optimal ("solver") play and never claims to. Its coach compares
-options under stated assumptions, and its statistics say "not clear yet" when that is the
-truth.
+**What PokerLab does not claim.** Nothing here plays optimal Hold'em. The coach's verdicts
+depend on its assumptions about the opponent's hands. When the evidence is not enough, the
+answer shown is "not clear yet".
+
+## Results
+
+Big blinds won per 100 hands (bb/100), with 95% intervals. Seeds were new and the number of
+hands was fixed before each run.
+
+| Matchup | bb/100 | Hands |
+|---|---|---|
+| Expert (self-play CFR) against Advanced, 100 big blinds deep | +22.6 (+6.1 to +39.1) | 20,000 |
+| the same, 20 deep | +13.6 (+2.8 to +24.4) | 10,000 |
+| the same, 50 deep | +11.4 (−6.1 to +28.9), **not established** | 10,000 |
+| the same, 200 deep | +71.9 (+32.3 to +111.4) | 10,000 |
+| Expert against Intermediate | +33.4 (+20.1 to +46.8) | 20,000 |
+| Advanced against Intermediate | +51.0 (+31.4 to +70.7) | 10,000 |
+
+* **Harder to beat is not the same as better at punishing mistakes.** Expert plays everyone
+  alike and wins about half as much as Advanced from a player who calls too much (+276
+  against +560).
+* **Sample size decides what can be said.** After 4,000 hands Advanced and Intermediate could
+  not be separated (+20, −19 to +60). A separate run of 10,000 hands could separate them.
+* **Beating one opponent proves little.** An early Expert beat Advanced but barely beat a
+  player who acts at random, because it called absurd raises. Testing odd opponents found it.
+* **In Kuhn poker, where the error can be computed exactly,** CFR+ gets within 0.00009 of
+  perfect play (exploitability, in antes per hand) after 1,000 iterations, and plain CFR
+  within 0.007.
+
+All matchups, what was tried and what failed: [`docs/opponents.md`](docs/opponents.md) and
+[`docs/cfr.md`](docs/cfr.md).
 
 ## Run it
 
@@ -62,7 +93,7 @@ Settings are optional ([`.env.example`](.env.example)). Progress is saved in
 
 1. **Take a seat** on the main menu, or first choose the opponent, stack and blinds.
    Beginner calls too much; Intermediate weighs its odds; Advanced also sizes its bets
-   and adapts to you; Expert plays a strategy it learned from millions of hands against itself
+   and adapts to you, starting from what your saved hands already show; Expert plays a strategy it learned from millions of hands against itself
    ([how, and how strong](docs/opponents.md)).
 2. You and the opponent each get two private cards. Five shared cards follow: three (the
    flop), one (the turn), one (the river), with a round of betting before the flop and
@@ -70,6 +101,7 @@ Settings are optional ([`.env.example`](.env.example)). Progress is saved in
 3. On your turn fold (`F`), check or call (`C`), or bet or raise (`R`). `Space` deals the
    next hand.
 4. After the hand, read the **Coach** panel. "Show the maths" adds the numbers.
+5. Quit whenever you like. The menu offers to continue the match from its last finished hand.
 
 The other tabs: **Train** (practice questions by topic and level), **History** (replay any
 saved hand), **Progress** (skills, recurring mistakes, what to practise), **Stats** (your
@@ -79,7 +111,7 @@ win rate with its uncertainty, and luck separated from skill), and **Lab**.
 
 ![A finished experiment: Intermediate beats Maniac by 248 bb/100, 95% interval 188 to 309](docs/screenshot-lab.jpg)
 
-*Is strategy A better than strategy B?* Poker results are so noisy that a naive answer
+Poker results are so noisy that a naive answer
 needs an enormous number of hands. The Lab treats it as a designed experiment. Win rates
 are in big blinds per 100 hands (bb/100).
 
@@ -111,19 +143,24 @@ its results have heavy tails, and the runs were short. For a learning strategy a
 40 did, which suggests a cautious interval but is a small check. Duplicate and ordinary
 dealing agreed with each other within about one standard error.
 
-**What it found.** Intermediate beats the original rule-based bot by 55 bb/100 (95%
-interval 34 to 77) over 4,000 hands. Over 4,000 hands it could *not* separate Advanced
-from Intermediate (+20, −19 to +60).
-
 **Limits.** Results hold for this protocol (two players, equal fresh stacks) and these
-strategies; they say nothing about optimal play. The stronger strategies are slow: about 8
-hands a second per processor core for Advanced against Intermediate.
+strategies. They say nothing about optimal play or strong human players. How far Expert is
+from an equilibrium of Hold'em has not been measured.
+
+## Repeat the experiments
+
+Each command prints a report. The same version, configuration and seed give the same numbers
+on any machine.
 
 ```bash
 cd backend
-.venv/bin/python -m pokerlab.lab intermediate basic --hands 4000 --seed 1   # one experiment
-.venv/bin/python -m pokerlab.lab.validate                                   # the validation (about 30 min)
+.venv/bin/python -m pokerlab.lab intermediate basic --hands 4000 --seed 1     # one experiment, a few minutes
+.venv/bin/python -m pokerlab.lab expert advanced --hands 20000 --seed 601     # the main Expert result
+.venv/bin/python -m pokerlab.lab.validate                                     # the statistics themselves, about 30 min
 ```
+
+Advanced is slow to simulate: about 8 hands a second per processor core. Learning Expert's
+strategy again takes about 40 minutes ([`research/blueprint`](research/blueprint/README.md)).
 
 Full methodology: [`docs/lab.md`](docs/lab.md). Generated validation tables:
 [`docs/lab/validation.md`](docs/lab/validation.md). The coach has its own study, which
@@ -141,6 +178,7 @@ hosting comparison. Students can host it for $0:
 
 | | |
 |---|---|
+| [`docs/opponents.md`](docs/opponents.md) | The opponents: methods, benchmarks, what was tried, how they adapt, limits |
 | [`docs/lab.md`](docs/lab.md) | Simulation Lab: protocol, statistics, validation, limitations |
 | [`docs/decision-data.md`](docs/decision-data.md) | Decision log: what is recorded, reliability, export, training and evaluation data |
 | [`docs/cfr.md`](docs/cfr.md) | Game theory research: Kuhn poker and counterfactual regret minimisation |
@@ -157,12 +195,10 @@ hosting comparison. Students can host it for $0:
 image, deploys and checks the password-protected stack, and builds and opens the Mac app on
 every push.
 
-## Status and roadmap
+## Status
 
-v0.5.0 (the Simulation Lab and everything needed to host PokerLab) is in final
-preparation. Next is a private staging server, then a public one. Later ideas:
-multiplayer, tournaments, other variants, and agents based on CFR or reinforcement
-learning.
+Finished and stable; no further development is planned for now. Nothing is hosted publicly.
+Final state, known limits and ideas for later: [`docs/status.md`](docs/status.md).
 
 ## Security and privacy
 

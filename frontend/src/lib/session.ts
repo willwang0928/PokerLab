@@ -18,6 +18,11 @@ export interface SessionTally {
   hands: HandTally[];
 }
 
+/** The running result of a match continued after a restart, until its new session exists. */
+export function continued(t: SessionTally): SessionTally {
+  return { ...t, session: "" };
+}
+
 /**
  * Add the hand ``state`` has just finished, or return ``prev`` unchanged when it has
  * nothing new. A hand's result is the change in the player's stack since the last one, so a
@@ -25,6 +30,10 @@ export interface SessionTally {
  */
 export function tally(prev: SessionTally | null, state: GameState | null, seat = 0): SessionTally | null {
   if (!state) return prev;
+  if (prev?.session === "") {
+    const resumed = state.status === "waiting" && !state.result && state.hand_number > 0;
+    return resumed ? { ...prev, session: state.session_id } : prev;
+  }
   const t: SessionTally =
     prev?.session === state.session_id
       ? prev

@@ -67,6 +67,12 @@ export function TendenciesPanel({ state }: { state: GameState }) {
           </tbody>
         </table>
 
+        {Boolean(model.remembered) && (
+          <p className="mt-2 text-[12px] leading-snug text-slate-400" data-testid="remembered">
+            Started from {model.remembered} of your saved {model.remembered === 1 ? "hand" : "hands"}, counted at half weight.
+          </p>
+        )}
+
         <h3 className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
           Opponent adjustments
         </h3>

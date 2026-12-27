@@ -28,8 +28,9 @@ import { canTravel, durationScale, type MotionPrefs, MotionPrefsContext, revealL
 import { restoreFocus, shortcutBlocked } from "./lib/keys";
 import { sound } from "./lib/sound";
 import { ApiError, coachApi } from "./lib/api";
+import { type SavedMatch, rememberMatch, savedMatch } from "./lib/match";
 import { loadConfig, saveConfig } from "./lib/table";
-import { type SessionTally, tally } from "./lib/session";
+import { continued, type SessionTally, tally } from "./lib/session";
 import { MainMenu } from "./components/MainMenu";
 import { SessionPanel } from "./components/SessionPanel";
 import { useProgressStore } from "./hooks/useProgressStore";
@@ -71,13 +72,14 @@ export default function App() {
   }, [settings.theme]);
   const [config, setConfig] = useState<GameConfig>(loadConfig);
 
-  const start = async (c: GameConfig) => {
+  const start = async (c: GameConfig, match: SavedMatch | null = null) => {
     setConfig(c);
     saveConfig(c);
     setShowSetup(false);
     setShowMenu(false);
     setMode("play");
-    await game.newGame(c);
+    if (match) setSession(continued(match.tally));
+    await game.newGame(c, match);
   };
 
   // If the very first request fails, return to the menu to show the error.
@@ -213,6 +215,15 @@ export default function App() {
   useEffect(() => {
     if (!game.animating) setSession((t) => tally(t, state));
   }, [state, game.animating]);
+  // Kept on this device after every hand, so a crash or a quit does not end the match.
+  useEffect(() => {
+    if (state && !game.animating && (state.status !== "waiting" || session?.session === state.session_id))
+      rememberMatch(state, config, session);
+  }, [state, game.animating, config, session]);
+  const interrupted = !state || game.error?.kind === "expired" ? savedMatch() : null;
+  const resume = () => {
+    if (interrupted) void start(interrupted.config, interrupted);
+  };
 
   const busy = game.animating || game.pending;
   const humanTurn = Boolean(state?.legal) && !busy;
@@ -496,6 +507,7 @@ export default function App() {
           onDismiss={game.clearError}
           onRetry={() => void game.retry()}
           onNewGame={() => setShowSetup(true)}
+          onContinue={interrupted ? resume : undefined}
         />
       )}
 
@@ -533,6 +545,8 @@ export default function App() {
           error={state ? null : (game.error?.message ?? null)}
           session={session}
           playing={Boolean(state && state.status !== "game_over" && game.error?.kind !== "expired")}
+          interrupted={interrupted}
+          onContinue={resume}
           onPlay={() => void start(config)}
           onResume={() => {
             setMode("play");
@@ -625,18 +639,23 @@ function ErrorToast({
   onDismiss,
   onRetry,
   onNewGame,
+  onContinue,
 }: {
   error: GameError;
   onDismiss: () => void;
   onRetry: () => void;
   onNewGame: () => void;
+  /** Continue the match from its last finished hand, when it was saved. */
+  onContinue?: () => void;
 }) {
   const notice = error.kind === "resynced";
   const action =
     error.kind === "network"
       ? { label: "Retry", run: onRetry }
       : error.kind === "expired"
-        ? { label: "New game", run: onNewGame }
+        ? onContinue
+          ? { label: "Continue match", run: onContinue }
+          : { label: "New game", run: onNewGame }
         : null;
   return (
     <div
@@ -645,7 +664,11 @@ function ErrorToast({
         notice ? "bg-slate-700 ring-1 ring-white/10" : "bg-rose-600"
       }`}
     >
-      <span className="min-w-0 flex-1">{error.message}</span>
+      <span className="min-w-0 flex-1">
+        {error.message}
+        {error.kind === "expired" &&
+          (onContinue ? " You can continue from your last finished hand." : " Start a new game to keep playing.")}
+      </span>
       {action && (
         <button type="button" onClick={action.run} className="min-h-9 shrink-0 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-rose-700">
           {action.label}
