@@ -89,12 +89,12 @@ final class Server {
         process.standardError = out
         ended.enter()
         process.terminationHandler = { [weak self, ended] p in
-            note("\(name) server \(p.processIdentifier) ended, \(p.terminationReason == .exit ? "exit code" : "signal") \(p.terminationStatus)")
+            note("\(name) \(p.processIdentifier) ended, \(p.terminationReason == .exit ? "exit code" : "signal") \(p.terminationStatus)")
             ended.leave()
             DispatchQueue.main.async { self?.onExit?() }
         }
         do { try process.run() } catch { ended.leave(); throw error }
-        note("\(name) server \(process.processIdentifier) started on port \(port)")
+        note("\(name) \(process.processIdentifier) started on port \(port)")
     }
 
     var hasEnded: Bool { ended.wait(timeout: .now()) == .success }

@@ -405,3 +405,20 @@ def test_a_killed_server_continues_both_kinds_of_run(tmp_path):
     assert strategies(trained) == strategies(
         {"checkpoints": list(training.train("external", 500_000, 2))}
     )
+
+
+def test_training_cut_off_before_its_first_state_starts_over_without_duplicates(path):
+    t = trainer(path)
+    run = t.start(ME, "external", 20_000, 3)
+    whole = until(lambda: (v := t.get(run["id"], ME))["status"] == "done" and v)
+    r = t._store.load(training.KIND)[0]
+    t.shutdown()
+    store = RunStore(path)
+    state = {"checkpoints": r.state["checkpoints"][:4], "train": None}
+    meta = {**r.meta, "status": "unfinished"}
+    assert store.save(training.KIND, r.id, r.owner, r.created, meta, state)
+    t = training.TrainingRuns()
+    t.attach(store)
+    assert t.resume(run["id"], ME)
+    done = until(lambda: (v := t.get(run["id"], ME))["status"] == "done" and v)
+    assert strategies(done) == strategies(whole)

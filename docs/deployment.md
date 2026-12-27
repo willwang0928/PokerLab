@@ -19,9 +19,9 @@ counters. Consequences:
   would lose track of experiments, and each process would count rate limits separately.
   Do not use `uvicorn --workers N` with N > 1, gunicorn with several workers, or more than
   one instance on a hosting platform.
-* **A restart ends every live game and experiment.** Players see that the game expired and
-  can start another; Lab results can be recreated exactly from their configuration (the
-  same seed gives the same result). Learning progress is not affected: it is in SQLite and
+* **A restart ends every live game and interrupts experiments.** Players see that the game
+  expired and can start another; an interrupted experiment can be resumed with the same result,
+  unless the restart installed another version. Learning progress is not affected: it is in SQLite and
   in each player's browser.
 * One process still serves many players at once (a thread pool), and Lab simulations run
   in separate worker processes. Moving games out of memory (to support several processes)
@@ -204,7 +204,8 @@ container keeps at most 5 log files of 10 MB.
 ### Backups and restoring
 
 The progress database (profiles, answers, decisions, hand histories) is the only state
-worth keeping. Games and experiments are in memory by design. `python -m pokerlab.backup`
+worth keeping. Live games are in memory by design, and `runs.sqlite3` holds only runs that can
+be computed again. `python -m pokerlab.backup`
 (see `pokerlab/backup.py`):
 
 * **create**: copies a consistent snapshot with SQLite's online backup API while the

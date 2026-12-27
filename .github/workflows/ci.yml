@@ -134,7 +134,8 @@ jobs:
           test "$(app)" != "$before"
           ls ~/Library/Application\ Support/PokerLab/backups/*.gz
           kill "$(app)"; down
-          for i in $(seq 1 20); do app || break; sleep 0.25; done; ! app
+          for i in $(seq 1 20); do app || break; sleep 0.25; done
+          if app; then echo "still open"; exit 1; fi               # "! app" would not fail the step
           open -a PokerLab; up
           kill -9 "$(app)"; down                                   # no server left behind
       - name: Open again at once after each of three force-quits, and stay open
@@ -155,8 +156,8 @@ jobs:
           pid=$(app)
           curl -fs http://127.0.0.1:8917/api/health
           test "$(sqlite3 ~/Library/Application\ Support/PokerLab/pokerlab.sqlite3 'pragma integrity_check')" = ok
-          ! grep -q 'problem shown' "$log"
-          ! grep "\[$pid\] closing" "$log"
+          if grep 'problem shown' "$log"; then exit 1; fi
+          if grep "\[$pid\] closing" "$log"; then exit 1; fi
           kill "$pid"
           for t in $(seq 1 60); do app >/dev/null || break; sleep 0.25; done
           grep "\[$pid\] closing: SIGTERM" "$log"                 # a normal end says why

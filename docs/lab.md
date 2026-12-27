@@ -298,9 +298,8 @@ On the command line, `--checkpoint FILE` does the same: repeat the command to co
 * **Interpreter crashes.** The lab survives a worker crash but cannot prevent one. If
   workers keep dying (the run fails after three pool replacements), use fewer workers
   (`POKERLAB_LAB_WORKERS`) or a newer Python 3.14 release.
-* **Memory, not persistence.** Experiments and the cache live in the server's memory and
-  are lost on restart; any result can be recreated exactly from its configuration. The
-  server must therefore run as a single process.
+* **One process.** Running experiments and the cache live in the server's memory, so the
+  server must run as a single process. The cache is lost on a restart.
 * **Ownership.** An experiment belongs to the browser that started it (its anonymous
   client key): only that browser can list, open, stop or export it. Each browser may
   have one experiment queued or running and keeps its last 10 finished ones, but at most
