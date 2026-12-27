@@ -9,7 +9,7 @@ The final stabilization pass is done and development has stopped. **Do not start
 development, training runs, experiments or infrastructure work unless the user asks for it.**
 Nothing is half-finished.
 
-* PRs #1 to #6 are merged into `main`. No other work is open.
+* PRs #1 to #7 are merged into `main`. No other work is open.
 * `/Applications/PokerLab.app` is built from that code. Database schema 4 (unchanged by PRs #5 and #6).
 * Opponents: Beginner, Intermediate and Advanced (adapt, and start from the player's saved
   hands), Expert (a fixed benchmark).
@@ -23,7 +23,7 @@ Nothing is half-finished.
 | Rules | 1,433 hands in full matches at all four levels: chips conserved, stakes and winner recomputed from the cards, button, bet limits, saved records replayed | No fault found |
 | Hidden cards | Every view and event sent during those hands, and saved records of folded hands | No leak found |
 | Connection | Fast play in the app itself | **Bug fixed:** the server hung up after 5 idle seconds, so a move at that moment could fail |
-| Crash and restart App force-killed four times, once in a hand | Database intact. **New:** the match continues from the last finished hand
+| Crash and restart | App force-killed four times, once in a hand | Database intact. **New:** the match continues from the last finished hand |
 | Equity, expected value, CFR, exploitability, inference | Code read again; existing tests against exact answers, a linear program and known tables | No fault found |
 | Expert's claims | Holm correction over its ten benchmark results | Nine hold at 5%; the lead over Advanced at 50 big blinds is not established |
 
