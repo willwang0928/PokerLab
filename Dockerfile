@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # PokerLab in one image: the API and the built frontend, served from one origin by a
 # single server process. See docs/deployment.md.
 #
@@ -33,7 +31,7 @@ COPY backend/pyproject.toml /src/pyproject.toml
 COPY backend/pokerlab /src/pokerlab
 RUN /venv/bin/pip install --no-deps /src \
  && /venv/bin/python -c "import pokerlab.api.app" \
- && /venv/bin/pip uninstall -y pip setuptools >/dev/null 2>&1 || true
+ && { /venv/bin/pip uninstall -y pip setuptools >/dev/null 2>&1 || true; }
 
 # ---------------------------------------------------------------- runtime
 FROM python:${PYTHON_VERSION}-slim-trixie

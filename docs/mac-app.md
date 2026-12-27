@@ -42,7 +42,8 @@ To keep it in the Dock, open it, then right-click its icon → Options → Keep 
 | Saved progress | `~/Library/Application Support/PokerLab/pokerlab.sqlite3` |
 | Backups, daily when used and at each update; newest 14 kept | `~/Library/Application Support/PokerLab/backups` |
 | The window's copy of progress, and its profile key | `~/Library/WebKit/io.github.willwang0928.pokerlab` |
-| Log of this run and the previous one | `~/Library/Logs/PokerLab` |
+| Log of this run and the previous one; `app.log`: when and why the app opened and closed | `~/Library/Logs/PokerLab` |
+| Unfinished experiments and training runs | `~/Library/Application Support/PokerLab/runs.sqlite3` |
 
 The app contains its own copy of the code, so moving or editing the project folder does not
 affect it until the next `make app`. It uses the Python already installed rather than

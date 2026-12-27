@@ -262,6 +262,26 @@ workers on a loaded machine, are 2–3 times below the single-process ones. The 
 estimate uses these measurements (two costs per strategy, workers^0.6) and then learns a
 correction from the runs the server completes.
 
+## Interruptions
+
+Each finished session is saved at once. If PokerLab closes or crashes, the experiment is listed as
+*interrupted* with a **Resume** and a **Discard** button.
+
+* **Same result.** A session depends only on its own seed, so resuming plays the missing sessions
+  and the report equals that of an uninterrupted run, digit for digit. A learning strategy starts
+  afresh each session, and a session is never continued halfway: it is played again from its start.
+* **No early conclusions.** The sample is fixed before the run. An interrupted experiment shows how
+  much is done, but no win rate; the verdict comes when every planned hand has been played.
+  An experiment stopped with **Stop** is final and gets no verdict, as before.
+* **No duplicates or damage.** A session is stored under its number, once, with a checksum. A
+  damaged one is played again.
+* **One version.** The saved sessions carry a fingerprint of the program. Another version offers
+  only to discard them.
+* **Bounded.** The last 10 experiments per browser, 30 days, 64 MB in all, in `runs.sqlite3` beside
+  the progress database. The file is not part of the backups: everything in it can be computed again.
+
+On the command line, `--checkpoint FILE` does the same: repeat the command to continue.
+
 ## Limitations
 
 * **Speed of the equity-based levels.** Advanced plays about 8 hands per second per core

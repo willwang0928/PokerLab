@@ -34,6 +34,7 @@ put() { # replace a setting (single quotes: Compose must not expand "$" in it)
 
 new_password() {
   local pw hash
+  docker image inspect "$CADDY" >/dev/null 2>&1 || ./deploy/pull.sh "$CADDY" >&2
   pw=$(openssl rand -hex 12)   # 96 random bits: no guessing, so a cheap hash is enough
   hash=$(printf '%s\n' "$pw" | docker run --rm -i "$CADDY" caddy hash-password --algorithm bcrypt --bcrypt-cost 10)
   case "$hash" in '$2'*) ;; *) die "could not hash the password" ;; esac
@@ -81,8 +82,10 @@ cmd_deploy() {
     dc exec -T backup python -m pokerlab.backup create
   fi
   echo "Building $tag ..."
-  docker build --pull -t "pokerlab:$tag" .
-  dc pull -q caddy || echo "could not check for a newer Caddy; keeping the present one"
+  # Newest base images first, so that the build itself needs nothing from the registry.
+  ./deploy/pull.sh --base || die "the base images could not be downloaded; nothing was changed"
+  docker build -t "pokerlab:$tag" .
+  ./deploy/pull.sh "$CADDY" || echo "could not check for a newer Caddy; keeping the present one"
   mkdir -p "$STATE"
   if [ -n "$old" ] && [ "$old" != "$tag" ]; then echo "$old" >"$STATE/previous"; fi
   if ! start "$tag"; then

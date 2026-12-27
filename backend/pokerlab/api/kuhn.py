@@ -183,6 +183,20 @@ def add_kuhn_routes(
     def kuhn_stop(run_id: str, owner: str = Depends(require_owner)) -> dict:
         return _run(runs.stop(run_id, owner))
 
+    @app.post(
+        "/api/kuhn/runs/{run_id}/resume",
+        status_code=202,
+        dependencies=lim("kuhn_compute") + lab_on,
+    )
+    def kuhn_resume(run_id: str, owner: str = Depends(require_owner)) -> dict:
+        """Continue a run that a restart interrupted. (DELETE discards it instead.)"""
+        try:
+            return _run(runs.resume(run_id, owner))
+        except training.Busy as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except training.NotResumable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     # ------------------------------------------------------------------ saved strategies
 
     @app.get("/api/kuhn/strategies", dependencies=lim("profile"))

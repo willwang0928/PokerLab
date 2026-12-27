@@ -49,8 +49,15 @@ jobs:
   image:
     name: Docker image
     runs-on: ubuntu-latest
+    env:  # below the range Linux hands out to outgoing connections (32768 and up)
+      HTTP: 18080
+      HTTPS: 18443
     steps:
       - uses: actions/checkout@v4
+      # Docker Hub sometimes answers 502 or limits the runner. Downloading everything first,
+      # with a few attempts for such errors only, keeps that apart from our own failures.
+      - name: Download the images
+        run: ./deploy/pull.sh
       - name: Build
         run: docker build -t pokerlab:ci .
       - name: Smoke test
@@ -65,19 +72,27 @@ jobs:
           docker exec pokerlab python -m pokerlab.backup verify /nonexistent.gz && exit 1 || true
           docker logs pokerlab | tail -5
           docker rm -f pokerlab
-      # Some runners already have something on these ports, and the deployment then fails.
-      - name: Ports in use before the deployment
-        run: sudo ss -Htanp '( sport = :80 or sport = :443 )'
       # The real deployment, password gate included, through the same script a server uses.
       - name: Deploy the password-protected stack
         run: |
+          # On some runners port 443 is taken before we start (by what, we never saw).
+          # A real server uses 80 and 443: that stays checked here, without binding them.
+          POKERLAB_DOMAIN=x docker compose config --format json |
+            jq -e '[.services.caddy.ports[] | "\(.host_ip):\(.published)->\(.target)/\(.protocol)"] | sort
+                   == ["0.0.0.0:443->443/tcp", "0.0.0.0:443->443/udp", "0.0.0.0:80->80/tcp"]'
+          POKERLAB_DOMAIN=x docker compose config --format json |
+            jq -e '[.services | to_entries[] | select(.value.ports) | .key] == ["caddy"]'
           ./deploy/pokerlab.sh init localhost > "$RUNNER_TEMP/signin"
+          printf 'POKERLAB_HTTP_PORT=%s\nPOKERLAB_HTTPS_PORT=%s\n' "$HTTP" "$HTTPS" >> deploy/pokerlab.env
           ./deploy/pokerlab.sh deploy
-          CURL_OPTS=-k ./deploy/smoke-test.sh https://localhost tester "$(awk '/password:/ {print $2}' "$RUNNER_TEMP/signin")"
+          CURL_OPTS=-k ./deploy/smoke-test.sh "https://localhost:$HTTPS" tester "$(awk '/password:/ {print $2}' "$RUNNER_TEMP/signin")"
           POKERLAB_DISK_LIMIT=100 ./deploy/pokerlab.sh check
       - name: Ports in use after a failed deployment
         if: failure()
-        run: sudo ss -Htanp '( sport = :80 or sport = :443 )'; docker ps -a
+        run: |
+          docker ps -a
+          for p in 80 443 "$HTTP" "$HTTPS"; do echo "port $p:"; sudo ss -Htuanp "sport = :$p"; done
+          curl -sS -o /dev/null -m 20 -w 'Docker Hub: %{http_code} (401 is normal)\n' https://registry-1.docker.io/v2/ || true
       - name: Roll back
         run: |
           docker tag "pokerlab:$(git rev-parse --short=12 HEAD)" pokerlab:older
@@ -89,7 +104,7 @@ jobs:
           sed -i "s/^POKERLAB_STAGING_COOKIE=.*/POKERLAB_STAGING_COOKIE=/" deploy/pokerlab.env
           docker compose --env-file deploy/pokerlab.env up -d --no-build caddy
           sleep 5
-          ! curl -sk --max-time 5 https://localhost/
+          ! curl -sk --max-time 5 "https://localhost:$HTTPS/"
 
   mac-app:
     name: Mac app
@@ -122,3 +137,26 @@ jobs:
           for i in $(seq 1 20); do app || break; sleep 0.25; done; ! app
           open -a PokerLab; up
           kill -9 "$(app)"; down                                   # no server left behind
+      - name: Open again at once after each of three force-quits, and stay open
+        run: |
+          app() { pgrep -f '^/Applications/PokerLab.app/Contents/MacOS/'; }
+          log=~/Library/Logs/PokerLab/app.log
+          trap 'cat "$log" ~/Library/Logs/PokerLab/server*.log' EXIT
+          open -a PokerLab
+          for i in 1 2 3; do
+            for t in $(seq 1 240); do [ "$(grep -c 'server is ready' "$log")" -ge $((i + 3)) ] && break; sleep 0.25; done
+            sleep 5
+            kill -9 "$(app)"
+            for t in $(seq 1 40); do app >/dev/null || break; sleep 0.05; done
+            open -a PokerLab            # the old server may still be closing
+          done
+          for t in $(seq 1 240); do [ "$(grep -c 'server is ready' "$log")" -ge 7 ] && break; sleep 0.25; done
+          sleep 10
+          pid=$(app)
+          curl -fs http://127.0.0.1:8917/api/health
+          test "$(sqlite3 ~/Library/Application\ Support/PokerLab/pokerlab.sqlite3 'pragma integrity_check')" = ok
+          ! grep -q 'problem shown' "$log"
+          ! grep "\[$pid\] closing" "$log"
+          kill "$pid"
+          for t in $(seq 1 60); do app >/dev/null || break; sleep 0.25; done
+          grep "\[$pid\] closing: SIGTERM" "$log"                 # a normal end says why

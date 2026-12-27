@@ -37,6 +37,7 @@ function fake(over: Partial<typeof kuhnApi> = {}): typeof kuhnApi {
     train: vi.fn(async () => run({ status: "running", checkpoints: [cp(1, 0.4)] })),
     run: vi.fn(async () => run()),
     stop: vi.fn(async () => run({ status: "stopped" })),
+    resume: vi.fn(async () => run({ status: "running", checkpoints: [cp(1, 0.4)] })),
     strategies: vi.fn(async () => ({ strategies: [] })),
     save: vi.fn(async () => ({ strategy: { ...run(), t: 1 }, new: true })),
     remove: vi.fn(async () => {}),
@@ -133,6 +134,30 @@ describe("training", () => {
     expect(screen.getByLabelText("Opponent")).toHaveValue("run:r1@10");
     await click("Start playing");
     expect(api.newGame).toHaveBeenCalledWith("run:r1@10");
+  });
+
+  it("resumes a training run that a restart interrupted, or discards it", async () => {
+    localStorage.setItem("pokerlab.kuhn.run", "r1");
+    const cut = run({ status: "interrupted", resumable: true, checkpoints: [cp(1, 0.4)] });
+    const api = fake({ run: vi.fn().mockResolvedValueOnce(cut).mockResolvedValue(run()) });
+    const first = render(<KuhnView token={null} link={vi.fn()} api={api} pollMs={5} />);
+    await userEvent.click(await screen.findByRole("button", { name: "train" }));
+    const box = within(await screen.findByTestId("kuhn-run"));
+    expect(box.getByRole("status")).toHaveTextContent("Interrupted when PokerLab closed");
+    await userEvent.click(box.getByRole("button", { name: "Resume" }));
+    expect(api.resume).toHaveBeenCalledWith("r1");
+    await waitFor(() => expect(box.getByRole("status")).toHaveTextContent("Finished"));
+    first.unmount();
+
+    const old = fake({ run: vi.fn(async () => ({ ...cut, resumable: false })) });
+    render(<KuhnView token={null} link={vi.fn()} api={old} pollMs={5} />);
+    await userEvent.click(await screen.findByRole("button", { name: "train" }));
+    const again = within(await screen.findByTestId("kuhn-run"));
+    expect(again.queryByRole("button", { name: "Resume" })).toBeNull();
+    await userEvent.click(again.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByTestId("kuhn-run")).toBeNull());
+    expect(old.stop).toHaveBeenCalledWith("r1");
+    expect(localStorage.getItem("pokerlab.kuhn.run")).toBeNull();
   });
 
   it("refuses too many iterations and asks for a seed only when chance is used", async () => {

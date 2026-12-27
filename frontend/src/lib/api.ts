@@ -211,6 +211,7 @@ export const labApi = {
   get: (id: string) => request<LabJob>(`/api/lab/experiments/${encodeURIComponent(id)}`),
   list: () => request<{ experiments: LabJobSummary[] }>("/api/lab/experiments"),
   cancel: (id: string) => request<LabJob>(`/api/lab/experiments/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  resume: (id: string) => request<LabJob>(`/api/lab/experiments/${encodeURIComponent(id)}/resume`, { method: "POST" }),
   /** Per-deal results as CSV. Fetched rather than linked: a plain link could not carry
    * the client key, and the key must never go in a URL. */
   deals: async (id: string): Promise<Blob> => {
@@ -238,6 +239,7 @@ export const kuhnApi = {
     request<KuhnRun>("/api/kuhn/runs", kuhnInit("POST", { algorithm, iterations, seed })),
   run: (id: string) => request<KuhnRun>(`/api/kuhn/runs/${seg(id)}`),
   stop: (id: string) => request<KuhnRun>(`/api/kuhn/runs/${seg(id)}`, { method: "DELETE" }),
+  resume: (id: string) => request<KuhnRun>(`/api/kuhn/runs/${seg(id)}/resume`, { method: "POST" }),
   strategies: () => request<{ strategies: KuhnStrategy[] }>("/api/kuhn/strategies", kuhnInit()),
   save: (run: string) => request<{ strategy: KuhnStrategy; new: boolean }>("/api/kuhn/strategies", kuhnInit("POST", { run })),
   remove: async (id: string): Promise<void> => {

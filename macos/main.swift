@@ -20,6 +20,26 @@ let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMa
 let dataDir = library.appendingPathComponent("Application Support/\(appName)")
 let logDir = library.appendingPathComponent("Logs/\(appName)")
 
+/// Notes when and why the app opens, waits and closes, in app.log beside the server's log.
+/// Survives restarts; about 100 KB are kept, in two files.
+func note(_ text: String) {
+    let file = logDir.appendingPathComponent("app.log")
+    let fm = FileManager.default
+    try? fm.createDirectory(at: logDir, withIntermediateDirectories: true)
+    if let size = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int, size > 50_000 {
+        let old = logDir.appendingPathComponent("app.previous.log")
+        try? fm.removeItem(at: old)
+        try? fm.moveItem(at: file, to: old)
+    }
+    if !fm.fileExists(atPath: file.path) { fm.createFile(atPath: file.path, contents: nil) }
+    guard let out = try? FileHandle(forWritingTo: file) else { return }
+    defer { try? out.close() }
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    _ = try? out.seekToEnd()
+    try? out.write(contentsOf: Data("\(f.string(from: Date())) [\(getpid())] \(text)\n".utf8))
+}
+
 /// One `python -m pokerlab` process.
 final class Server {
     let process = Process()
@@ -68,11 +88,13 @@ final class Server {
         process.standardOutput = out
         process.standardError = out
         ended.enter()
-        process.terminationHandler = { [weak self, ended] _ in
+        process.terminationHandler = { [weak self, ended] p in
+            note("\(name) server \(p.processIdentifier) ended, \(p.terminationReason == .exit ? "exit code" : "signal") \(p.terminationStatus)")
             ended.leave()
             DispatchQueue.main.async { self?.onExit?() }
         }
         do { try process.run() } catch { ended.leave(); throw error }
+        note("\(name) server \(process.processIdentifier) started on port \(port)")
     }
 
     var hasEnded: Bool { ended.wait(timeout: .now()) == .success }
@@ -109,6 +131,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     var server: Server?
     var browserServer: Server?
     var quitting = false
+    var quitReason = "asked to quit (menu, Dock, log-out or another program)"
     var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_: Notification) {
@@ -117,14 +140,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         if let id = Bundle.main.bundleIdentifier,
            let other = NSRunningApplication.runningApplications(withBundleIdentifier: id)
                .first(where: { $0 != me && !$0.isTerminated }) {
+            note("already open as \(other.processIdentifier); showing that one")
             other.activate()
             exit(0)
         }
         signal(SIGTERM, SIG_IGN)  // `kill` (used by the updater) quits in the normal way
         sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        sigterm?.setEventHandler { NSApp.terminate(nil) }
+        sigterm?.setEventHandler { self.quitReason = "SIGTERM"; NSApp.terminate(nil) }
         sigterm?.resume()
 
+        note("opened, version \(info["CFBundleVersion"] as? String ?? "?")")
         NSApp.mainMenu = makeMenu()
         makeWindow()
         start(attempt: 0)
@@ -144,6 +169,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         if quitting { return }
         // After a crash the old server needs a moment to notice and go away.
         if portIsTaken(port) {
+            if attempt == 0 { note("port \(port) is taken; waiting for it") }
             if attempt == 1 { splash.say("Waiting for the last session to close") }
             if attempt < 60 { return after(0.25) { self.start(attempt: attempt + 1) } }
             return fail("Another program is using port \(port).", "Quit it (or restart the Mac), then open \(appName) again.")
@@ -172,6 +198,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
                 guard s === self.server, s.process.isRunning, !self.quitting else { return }
                 if (response as? HTTPURLResponse)?.statusCode == 200 {
                     self.splash.reached(.data)
+                    note("server is ready")
                     self.web.load(URLRequest(url: site))
                 } else if Date() > deadline {
                     self.fail("PokerLab is taking too long to start.", "Details are in the log.")
@@ -189,6 +216,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     }
 
     func fail(_ title: String, _ text: String) {
+        note("problem shown: \(title) \(text)")
         web.isHidden = true
         // A server that is still there would hold the port against the next one.
         server?.stop()
@@ -205,11 +233,15 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
 
     // MARK: quitting
 
-    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
+        quitReason = "its window was closed"
+        return true
+    }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
         quitting = true
+        note("closing: \(quitReason)")
         window?.orderOut(nil)
         let servers = [server, browserServer].compactMap { $0 }.filter { !$0.hasEnded }
         servers.forEach { $0.stop() }
@@ -272,7 +304,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         fail("PokerLab could not open its page.", error.localizedDescription)
     }
 
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { web.reload() }
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
+        note("the page's process ended; loading it again")
+        web.reload()
+    }
 
     // Links to other sites open in the browser; "download" links are saved.
     func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction,

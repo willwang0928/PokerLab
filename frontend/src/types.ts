@@ -862,7 +862,8 @@ export interface LabReport {
   settings: { level: number; min_clusters: number; precision_target: number; hands_per_unit: number };
 }
 
-export type LabStatus = "queued" | "running" | "done" | "cancelled" | "failed";
+/** "interrupted": cut off by a restart; it can be resumed or discarded. */
+export type LabStatus = "queued" | "running" | "done" | "cancelled" | "failed" | "interrupted" | "discarded";
 
 export interface LabProgress {
   hands_done: number;
@@ -903,6 +904,8 @@ export interface LabJob extends LabJobSummary {
   max_runtime_seconds?: number | null;
   /** Why a cancelled experiment stopped: the user, or the server's time limit. */
   stopped_by?: "user" | "time_limit" | null;
+  /** Interrupted, and this version of PokerLab may continue it. */
+  resumable?: boolean;
   error: string | null;
   matchups: LabJobMatchup[];
   report: LabReport | null;
@@ -941,7 +944,8 @@ export interface KuhnRun {
   algorithm: string;
   iterations: number;
   seed: number;
-  status: "queued" | "running" | "done" | "stopped" | "failed";
+  status: "queued" | "running" | "done" | "stopped" | "failed" | "interrupted" | "discarded";
+  resumable?: boolean;
   checkpoints: KuhnCheckpoint[];
 }
 
